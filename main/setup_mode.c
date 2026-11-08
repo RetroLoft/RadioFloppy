@@ -1,9 +1,7 @@
 /*
  * WiFi setup mode. See setup_mode.h and docs/API.md (setup mode).
  *
- * The access point is WPA2 with a random 8-character key that is made for
- * every setup session and shown on the OLED, so only someone who can see
- * the device can configure it. A tiny DNS server answers every name with
+ * The access point is open (no key). A tiny DNS server answers every name with
  * our own address and unknown URLs redirect to the setup page, so phones
  * and laptops open it by themselves ("sign in to network").
  */
@@ -13,13 +11,11 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "bootloader_random.h"
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_http_server.h"
 #include "esp_mac.h"
-#include "esp_random.h"
 #include "esp_rom_crc.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -54,7 +50,6 @@ static RTC_NOINIT_ATTR rtc_state_t rtc;
 static rtc_state_t boot;            /* what this boot was started with */
 
 static char ap_ssid[33];
-static char ap_key[9];
 static char ap_ip[16];
 static char portal_url[32];
 static esp_timer_handle_t restart_timer;
@@ -418,19 +413,6 @@ static void dns_task(void *arg)
 
 /* ---- Setup mode ------------------------------------------------------------ */
 
-/* 8 characters without look-alikes (0/O, 1/l/I): easy to read and type. */
-static void make_key(char out[9])
-{
-    static const char alphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";
-
-    bootloader_random_enable();         /* true random before the radio runs */
-    for (int i = 0; i < 8; i++) {
-        out[i] = alphabet[esp_random() % (sizeof(alphabet) - 1)];
-    }
-    bootloader_random_disable();
-    out[8] = 0;
-}
-
 static void leave_setup(void)
 {
     settings_t s;
@@ -457,7 +439,6 @@ void setup_mode_run(void)
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
     /* At most 21 characters: fits one line of the display. */
     snprintf(ap_ssid, sizeof(ap_ssid), "%.16s-%02X%02X", s.hostname, mac[4], mac[5]);
-    make_key(ap_key);
 
     printf("\n========================================\n");
     printf(" RadioFloppy - WiFi setup mode\n");
@@ -468,7 +449,7 @@ void setup_mode_run(void)
     printf("========================================\n\n");
 
     bool display = oled_init();
-    if (wifi_net_start_ap(ap_ssid, ap_key, ap_ip) != ESP_OK) {
+    if (wifi_net_start_ap(ap_ssid, ap_ip) != ESP_OK) {
         if (display) {
             oled_show_lines("WiFi setup mode", "WiFi failed", "", "");
         }
@@ -478,14 +459,13 @@ void setup_mode_run(void)
     xTaskCreatePinnedToCore(dns_task, "dns", 3072, NULL, 4, NULL, 1);
     start_http();
 
-    char l1[24], l2[24], l3[24];
+    char l1[24], l3[24];
     snprintf(l1, sizeof(l1), "%.21s", ap_ssid);
-    snprintf(l2, sizeof(l2), "Key %s", ap_key);
     snprintf(l3, sizeof(l3), "%.21s", portal_url);
     if (display) {
-        oled_show_lines("WiFi setup mode", l1, l2, l3);
+        oled_show_lines("WiFi setup mode", l1, "Open network", l3);
     }
-    printf("Join WiFi \"%s\" with key %s and open %s\n", ap_ssid, ap_key, portal_url);
+    printf("Join the open WiFi network \"%s\" and open %s\n", ap_ssid, portal_url);
     printf("Hold both buttons 3 s to leave setup mode without changes.\n");
     buttons_start_setup(leave_setup);
 }

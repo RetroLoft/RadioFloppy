@@ -25,7 +25,7 @@ display; beide 10 s = WiFi-setupmodus.
 
 **WiFi-setupmodus:** zonder ingesteld netwerk (of na 10 s beide knoppen) opent RadioFloppy een
 eigen WiFi-netwerk met één setup-pagina (netwerk, beveiliging, wachtwoord). De diskemulatie is dan
-uit; het display toont netwerknaam, sleutel en adres. Zie `docs/API.md` → *WiFi setup mode*.
+uit; het display toont netwerknaam en adres; het netwerk is open (geen sleutel). Zie `docs/API.md` → *WiFi setup mode*.
 
 **WiFi en HTTP API:** `docs/API.md` — images uploaden (tijdelijk naar PSRAM of als bestand op de SD-kaart),
 images van de SD-kaart inserten, mappen en bestanden beheren via `/api/v1/`. Hostnaam en WiFi-netwerk staan op de

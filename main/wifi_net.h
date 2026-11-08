@@ -35,8 +35,8 @@ typedef struct {
  */
 esp_err_t wifi_net_start(uint32_t verify_ms);
 
-/* Setup mode: open an access point (WPA2 with `pass`). IP in ip_out. */
-esp_err_t wifi_net_start_ap(const char *ssid, const char *pass, char ip_out[16]);
+/* Setup mode: start an open access point (no key). IP in ip_out. */
+esp_err_t wifi_net_start_ap(const char *ssid, char ip_out[16]);
 
 /* Setup mode: scan for networks (blocks a few seconds). Returns the count. */
 int wifi_net_scan(wifi_ap_record_t *out, int max);

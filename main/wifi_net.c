@@ -133,7 +133,6 @@ static esp_err_t sta_init(void)
     return esp_wifi_start();
 }
 
-static const char *ap_pass;
 
 static esp_err_t ap_init(void)
 {
@@ -165,10 +164,9 @@ static esp_err_t ap_init(void)
     wifi_config_t wc = { 0 };
     memcpy(wc.ap.ssid, ap_ssid, strlen(ap_ssid));
     wc.ap.ssid_len = strlen(ap_ssid);
-    memcpy(wc.ap.password, ap_pass, strlen(ap_pass));
     wc.ap.channel = 6;
     wc.ap.max_connection = 2;
-    wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    wc.ap.authmode = WIFI_AUTH_OPEN;
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));     /* STA only for scans */
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wc));
     return esp_wifi_start();
@@ -212,12 +210,11 @@ esp_err_t wifi_net_start(uint32_t verify_ms)
     return err;
 }
 
-esp_err_t wifi_net_start_ap(const char *ssid, const char *pass, char ip_out[16])
+esp_err_t wifi_net_start_ap(const char *ssid, char ip_out[16])
 {
     settings_get(&cfg_now);
     ap_mode = true;
     snprintf(ap_ssid, sizeof(ap_ssid), "%s", ssid);
-    ap_pass = pass;
     esp_err_t err = run_init();
     snprintf(ip_out, 16, "%s", ip_str);
     printf("WiFi: setup access point \"%s\" %s, http://%s/\n", ap_ssid,

@@ -953,7 +953,7 @@ The display shows what to do:
 ```
 WiFi setup mode
 RadioFloppy-3A4F        <- network name (host name + end of the MAC address)
-Key k7mqx2pa            <- WPA2 key, new random key every time
+Open network            <- no key needed
 http://192.168.4.1/
 ```
 
