@@ -4,6 +4,8 @@ WiFi-floppy-emulator voor de Atari ST op basis van een ESP32-S3 (Otronic DevKitC
 16 MB flash, 8 MB PSRAM) op de RadioFloppy-PCB revisie 2 (opvolger in `hardware/v1.2`: dezelfde pinnen, plus GPIO3).
 Framework: ESP-IDF v5.5.5 (C).
 
+<img src="docs/images/radiofloppy.jpg" alt="RadioFloppy in a Gotek case: OLED display, micro SD card, two buttons and the activity LED" width="600">
+
 ## Hardwaretests
 
 `main/main.c` kiest welke test draait (roep de gewenste functie uit `main/tests.h` aan):
@@ -22,6 +24,8 @@ vrijgeven van de uitgang niet betrouwbaar HIGH en wordt er niets gemeld.
 (`web/index.html`, in de firmware ingebouwd); tandwiel rechtsboven = instellingen (hostnaam,
 firmware). **Knoppen:** links = vorige disk, rechts = volgende, binnen de map van de laatst gekozen disk (geen rondgang); beide 3 s = hostnaam en IP op het
 display; beide 10 s = WiFi-setupmodus.
+
+<img src="docs/images/web-interface.png" alt="The RadioFloppy web page: current floppy, temporary load, new disk and the SD card list" width="400">
 
 **WiFi-setupmodus:** zonder ingesteld netwerk (of na 10 s beide knoppen) opent RadioFloppy een
 eigen WiFi-netwerk met één setup-pagina (netwerk, beveiliging, wachtwoord). De diskemulatie is dan
