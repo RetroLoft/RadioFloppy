@@ -8,12 +8,12 @@ this first, next to `docs/HANDOFF_HFE.md` (the HFE player, on `main`).
 The rev 2 firmware is **merged into `main`** and runs on the rev 2 board.
 **Revision 1 is history**: not supported any more. Do not flash current
 firmware on a rev 1 board (GPIO20 is the buzzer there and the LED on J4
-pin 3 on rev 2).
+pin 3 on rev 2). The next board, v1.2, is ordered: see *Board v1.2* below.
 
 ## What changed from revision 1 to 2
 
-Source: the U1 pads and their nets in `hardware/v1.1/Floppy emulator.kicad_pcb`
-(all 44 pads checked) and the user's hardware description.
+Source: the U1 pads and their nets in the KiCad design (then `hardware/v1.1`,
+now `hardware/v1.2`; all 44 pads checked) and the user's hardware description.
 
 | Function | Rev 1 | Rev 2 | Circuit |
 | --- | --- | --- | --- |
@@ -85,22 +85,69 @@ SW_NEXT 19), UART0.
   validated and only used below `/sd`; created when missing. The user's
   card has `My Floppies` set.
 
-## Hardware notes for a next revision
+## Board v1.2 (ordered 2026-11-08, not tested yet)
 
-- LED resistors R2/R3: 150R (about 7-8 mA) instead of 470R; a standard
-  green LED is dim at 470R. (A modern "pure green" LED needs about 3 V and
-  would need a transistor to 5 V.)
-- Pull-ups on all Shugart inputs (about 1k to +5 V, jumper-selectable):
-  some PC floppy controllers expect the termination at the drive end (a
-  Gotek board has them).
-  MOTOR in particular: it reads as on while the ST is idle (probably
-  because this input has no pull-up), so the firmware cannot see the
-  motor go off.
-- A sense of whether the computer is powered (its +5 V is not on the
-  Atari floppy port; RadioFloppy has its own supply on J2), so the
-  firmware does not have to infer it from STEP and WGATE.
-- Optionally read pin 2 as an input too (PC density select, Falcon HD
-  signalling).
+Design in `hardware/v1.2`, the successor of rev 2. No board has been built
+yet, so nothing below is verified on hardware. The rev 2 design as it runs
+today is the `hardware/v1.1` directory in the git history (up to 9e126d7).
+Pin map: the same as rev 2, plus GPIO3. GPIO33-37 stay unusable (octal
+PSRAM).
+
+Made to be future-proof for the Falcon, DOS and Amiga, without jumpers:
+what a pin does is chosen by the firmware per machine.
+
+| Change | Parts (all 0805) | Why |
+| --- | --- | --- |
+| 1k pull-ups to +5 V on J1 pins 10 /DS0, 12 /DS1, 16 /MOTOR, 18 DIR, 20 /STEP, 22 /WDATA, 24 /WGATE, 32 SIDE1 | R4, R5 (were 10k), R7-R12 | Connector side of U3. The Falcon has no pull-ups on the computer side, see below. |
+| Pin 2 readable as an input: 1k to +5 V, divider to GPIO3 (`DENS_3V3`, about 3.2 V) | R13 1k, R14 10k, R15 18k | PC density select. The ULN2003A output stays on pin 2 for disk change. |
+| LED resistors 390R | R2, R3 (were 470R) | Brighter than 470R (user's choice). |
+| U3 value corrected to SN74LVC245A**DW** | U3 | The footprint is SOIC-20W; the PW suffix is TSSOP and does not fit. |
+
+Order the board at **1.2 mm** thickness: it fits the Gotek case better
+(KiCad's stackup still says 1.6 mm, which only matters at the order).
+`production/bom.csv` and `positions.csv` hold the SMT parts only, without
+LCSC numbers (the first boards were soldered by hand on a hotplate). The
+JLC plugin rewrites them with the through-hole parts on every run.
+
+Why the Falcon needs this. With RadioFloppy as its internal drive the
+Falcon said *Drive A: does not exist*. Raw idle levels
+(`drive.input_levels`): DS0, DS1, WDATA, SIDE high; MOTOR, DIR, STEP,
+WGATE low, so the drive is never armed. With the cable off RadioFloppy
+those four lines stay low. A real Falcon drive, powered and without
+cable, has pins 2, 10, 16, 18, 20, 22, 24, 32 high and 4, 6, 8, 12, 14,
+26, 28, 30, 34 low: the drive pulls its inputs up. Firmware cannot fix
+this on rev 2, the pull-ups must be on the connector side of U3.
+
+The 1k value comes from reference designs (an enhanced Gotek type board:
+1k on MOTOR, DIR, STEP, WDATA, WGATE, SIDE; the HxC CPLD board: 1k on
+seven inputs), it was not measured on a real drive.
+
+To do when the boards are in:
+
+- Check that the Falcon sees the drive.
+- MOTOR read as on while the ST is idle on rev 2 (probably no pull-up):
+  check that it goes off now.
+- **Measure "computer off" again** (`drive.input_levels`). The STEP+WGATE
+  rule above was measured with these lines floating. With 1k to +5 V it
+  may no longer see them low, so the rule may have to change. Also check
+  the current into a switched-off computer: RadioFloppy has its own
+  supply, so up to about 5 mA per pull-up goes into unpowered chips.
+- Check the other machines' levels the same way (STE, Mega, a machine
+  without an internal drive).
+
+Firmware still to write (the `machine` setting exists, only Atari is
+supported):
+
+| Machine | Pin 2 | Pin 34 |
+| --- | --- | --- |
+| Atari ST, Amiga | disk change (output) | ready |
+| IBM PC / DOS | density (input, GPIO3) | disk change |
+
+The Amiga pin use of pins 10-16 is not confirmed from A500 schematics yet.
+
+Not on v1.2: a sense of whether the computer is powered (its +5 V is not
+on the Atari floppy port), so the firmware still infers that from the
+lines.
 
 ## Images on the SD card (done) and what comes next
 

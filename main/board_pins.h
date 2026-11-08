@@ -1,8 +1,8 @@
 /*
- * Pin mapping of the RadioFloppy PCB, revision 2 (hardware/v1.1):
+ * Pin mapping of the RadioFloppy PCB, revision 2 (successor: hardware/v1.2, same pins plus GPIO3):
  * ESP32-S3-DevKitC (Otronic, N16R8) on the carrier board.
  *
- * Source: hardware/v1.1/"Floppy emulator.kicad_pcb" (U1 footprint pads and
+ * Source: hardware/v1.2/"Floppy emulator.kicad_pcb" (U1 footprint pads and
  * their nets), checked against the user's hardware description on
  * 2026-09-29. All pins match.
  */

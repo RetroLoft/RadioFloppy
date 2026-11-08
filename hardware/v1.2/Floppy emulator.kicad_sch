@@ -5572,10 +5572,6 @@
 		(uuid "800d1d79-a941-4716-9934-d863d22cf384")
 	)
 	(no_connect
-		(at 86.36 67.31)
-		(uuid "8df98b97-a978-461a-954f-2c48310210cb")
-	)
-	(no_connect
 		(at 243.84 152.4)
 		(uuid "b4a17812-f914-49ec-83a3-100d1532dbd2")
 	)
@@ -8610,7 +8606,7 @@
 				)
 			)
 		)
-		(property "Value" "470R"
+		(property "Value" "390R"
 			(at 81.28 170.18 90)
 			(effects
 				(font
@@ -11495,7 +11491,7 @@
 				(justify right)
 			)
 		)
-		(property "Value" "10K"
+		(property "Value" "1K"
 			(at 168.91 48.2599 0)
 			(effects
 				(font
@@ -11893,7 +11889,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "SN74LVC245APW"
+		(property "Value" "SN74LVC245ADW"
 			(at 248.5233 34.29 0)
 			(effects
 				(font
@@ -12544,7 +12540,7 @@
 				)
 			)
 		)
-		(property "Value" "470R"
+		(property "Value" "390R"
 			(at 81.28 182.88 90)
 			(effects
 				(font
@@ -13001,7 +12997,7 @@
 				(justify right)
 			)
 		)
-		(property "Value" "10K"
+		(property "Value" "1K"
 			(at 179.07 48.2599 0)
 			(effects
 				(font
@@ -13051,6 +13047,1116 @@
 				)
 			)
 		)
+	)
+	(symbol
+		(lib_id "power:+5V")
+		(at 161.29 66.04 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "bc32cff6-5789-4c69-a138-27aea9632934")
+		(property "Reference" "#PWR036"
+			(at 161.29 69.85 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "+5V"
+			(at 160.274 60.96 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 161.29 66.04 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 161.29 66.04 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"+5V\""
+			(at 161.29 66.04 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "8910ade5-55ba-454e-b47c-e4a6a33767b3")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "#PWR036")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 161.29 66.04) (xy 161.29 68.58)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "360ceceb-769e-45d6-b7ed-dc22e95dc04f")
+	)
+	(wire
+		(pts
+			(xy 161.29 68.58) (xy 161.29 73.66)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "3c45eeb8-eeb7-4bfb-b80b-77680327a536")
+	)
+	(wire
+		(pts
+			(xy 161.29 73.66) (xy 161.29 78.74)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "1bc48573-0fca-44df-89cd-018af103ad56")
+	)
+	(junction
+		(at 161.29 68.58)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "c1f1be3f-26e5-4dbf-8588-06e26ab86c65")
+	)
+	(junction
+		(at 161.29 73.66)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "489a047c-4305-491a-8db8-c6831707ecfc")
+	)
+	(junction
+		(at 161.29 78.74)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "beed7af6-783a-46fa-9db2-1b169918ff97")
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 157.48 68.58 90)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "f5307a0c-46ce-44f1-9a4a-f40132b84500")
+		(property "Reference" "R7"
+			(at 157.48 66.04 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "1K"
+			(at 157.48 68.58 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+			(at 157.48 68.58 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 157.48 68.58 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 157.48 68.58 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "a4792958-26a5-451b-921a-ba780fbe2574")
+		)
+		(pin "2"
+			(uuid "c99b1e2b-2601-441b-bbe3-81d61a3cf68a")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "R7")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "{slash}MOTOR"
+		(shape input)
+		(at 153.67 68.58 180)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right)
+		)
+		(uuid "948e0c40-bf90-4f89-9f51-de805a96891f")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 153.67 68.58 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+				(hide yes)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 165.1 68.58 90)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "41acfc18-d9db-4d1f-b5be-557006397505")
+		(property "Reference" "R10"
+			(at 165.1 66.04 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "1K"
+			(at 165.1 68.58 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+			(at 165.1 68.58 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 165.1 68.58 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 165.1 68.58 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "e266786c-6282-4915-868b-f3263d88b9ba")
+		)
+		(pin "2"
+			(uuid "e764c920-94a2-40be-9f61-36a29bf203b7")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "R10")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "{slash}WDATA"
+		(shape input)
+		(at 168.91 68.58 0)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "be05fc06-bde9-4838-a8cb-7a3b07223e1a")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 168.91 68.58 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+				(hide yes)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 157.48 73.66 90)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "25c5e78f-a826-4a12-813b-712757396473")
+		(property "Reference" "R8"
+			(at 157.48 71.12 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "1K"
+			(at 157.48 73.66 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+			(at 157.48 73.66 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 157.48 73.66 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 157.48 73.66 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "33cb74c9-0f56-42d2-aa8a-b3c986b7c04a")
+		)
+		(pin "2"
+			(uuid "b55c2648-e8ba-46ff-993b-f33e480083cd")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "R8")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "DIR"
+		(shape input)
+		(at 153.67 73.66 180)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right)
+		)
+		(uuid "87225d9c-08a4-4238-86d2-bd1bcdefcae5")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 153.67 73.66 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+				(hide yes)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 165.1 73.66 90)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "25b52433-46d6-4373-b616-3dd9c95fa2b6")
+		(property "Reference" "R11"
+			(at 165.1 71.12 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "1K"
+			(at 165.1 73.66 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+			(at 165.1 73.66 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 165.1 73.66 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 165.1 73.66 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "1a5dd532-e8c9-48a9-8e52-a05d5b7ddeaa")
+		)
+		(pin "2"
+			(uuid "ce38faaa-bc2e-476e-b2e6-5670a1990c20")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "R11")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "{slash}WGATE"
+		(shape input)
+		(at 168.91 73.66 0)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "f888ee2c-51f9-4288-b52f-06fdafa2726d")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 168.91 73.66 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+				(hide yes)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 157.48 78.74 90)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "28e87eeb-e549-4b51-8b8f-0a8114be9fbf")
+		(property "Reference" "R9"
+			(at 157.48 76.2 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "1K"
+			(at 157.48 78.74 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+			(at 157.48 78.74 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 157.48 78.74 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 157.48 78.74 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "dac51357-6849-4a50-ab15-47ec69788d38")
+		)
+		(pin "2"
+			(uuid "f373bfbf-bc14-4fc1-922c-bc5784ddcade")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "R9")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "{slash}STEP"
+		(shape input)
+		(at 153.67 78.74 180)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right)
+		)
+		(uuid "ea562474-e6ca-49b9-a299-7a0f309d99a4")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 153.67 78.74 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+				(hide yes)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 165.1 78.74 90)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "4e522bee-f831-44c1-a619-4b6f2ca1f2aa")
+		(property "Reference" "R12"
+			(at 165.1 76.2 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "1K"
+			(at 165.1 78.74 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+			(at 165.1 78.74 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 165.1 78.74 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 165.1 78.74 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "811bd1a1-7726-43ae-88ce-625de3f3bce4")
+		)
+		(pin "2"
+			(uuid "2eed370a-b7d1-49d5-a430-7692f4dd2b4c")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "R12")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "SIDE1"
+		(shape input)
+		(at 168.91 78.74 0)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "1993c9eb-6a7c-44ee-90b9-09bcb5d3bcd7")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 168.91 78.74 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+				(hide yes)
+			)
+		)
+	)
+	(symbol
+		(lib_id "power:+5V")
+		(at 200.66 25.4 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "2ecbb961-273a-4762-9ceb-8024f9a86a97")
+		(property "Reference" "#PWR037"
+			(at 200.66 29.21 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "+5V"
+			(at 199.644 20.32 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 200.66 25.4 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 200.66 25.4 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"+5V\""
+			(at 200.66 25.4 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "5132d812-5a6c-4144-b7c8-f6da2957fa83")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "#PWR037")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 200.66 25.4) (xy 200.66 27.94)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "6cbec905-c1c9-4fb0-a454-775bac379117")
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 204.47 27.94 90)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "afecd071-6a19-4762-8f81-9f39bc3b4d3b")
+		(property "Reference" "R13"
+			(at 204.47 25.4 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "1K"
+			(at 204.47 27.94 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+			(at 204.47 27.94 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 204.47 27.94 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 204.47 27.94 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "40186c5e-0009-400b-bf01-9c78715175c0")
+		)
+		(pin "2"
+			(uuid "426edd32-c2e4-4867-9794-4e30fba989f2")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "R13")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(junction
+		(at 208.28 27.94)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "b4520e0b-413f-4c78-b2c6-4652a91250c2")
+	)
+	(wire
+		(pts
+			(xy 208.28 27.94) (xy 212.09 27.94)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2085d52e-985a-4e9e-a906-2b74aa379602")
+	)
+	(global_label "{slash}DSKCHG"
+		(shape input)
+		(at 212.09 27.94 0)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "53d751bf-f772-4ee4-ac67-0e7bbd9fa437")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 212.09 27.94 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+				(hide yes)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 208.28 31.75 180)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "82347188-c873-4cf6-adbe-a6dbb1f8e6bd")
+		(property "Reference" "R14"
+			(at 210.82 30.4799 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "10K"
+			(at 210.82 33.0199 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+			(at 210.058 31.75 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 208.28 31.75 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 208.28 31.75 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "57b040b9-c03f-406e-9c5b-baa4a3b5da1a")
+		)
+		(pin "2"
+			(uuid "d6c543b0-56dd-4fa6-8aec-bb6823cea5c8")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "R14")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(junction
+		(at 208.28 35.56)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "e08d1c96-6a86-434e-b331-76002b9115c6")
+	)
+	(wire
+		(pts
+			(xy 208.28 35.56) (xy 212.09 35.56)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "b0e219c4-d66b-4ce4-80a2-505cc8c48d0a")
+	)
+	(global_label "DENS_3V3"
+		(shape input)
+		(at 212.09 35.56 0)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "17f7772d-9c68-4a42-9c6d-c8610f71f8b0")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 212.09 35.56 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+				(hide yes)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 204.47 35.56 90)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "9c172960-457a-4488-9688-d62c9cf77d6b")
+		(property "Reference" "R15"
+			(at 204.47 33.02 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "18K"
+			(at 204.47 35.56 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+			(at 204.47 35.56 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 204.47 35.56 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 204.47 35.56 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "376312b3-9f32-4f08-a90d-31e1b55b8723")
+		)
+		(pin "2"
+			(uuid "87b6042f-a334-42b8-9b2f-6dd3666836b1")
+		)
+		(instances
+			(project "Floppy emulator"
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "R15")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 200.66 35.56) (xy 200.66 38.1)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "e4ad7e8c-a193-4e80-828f-5714000b84a1")
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 200.66 38.1 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "7005837d-3061-4874-ada0-799e570ccf24")
+		(property "Reference" "#PWR038"
+			(at 200.66 44.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "GND"
+			(at 200.66 43.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 200.66 38.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 200.66 38.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 200.66 38.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "e582243f-3d81-4067-919c-aa0fa22f6907")
+		)
+		(instances
+			(project ""
+				(path "/bd757dba-53ad-4f19-8359-0255134759ce"
+					(reference "#PWR038")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "DENS_3V3"
+		(shape input)
+		(at 86.36 67.31 0)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "ea234ab2-52df-4a89-a3a4-a8c90a2f9032")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 86.36 67.31 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+				(hide yes)
+			)
+		)
+	)
+	(text "J1 pin 2 sense (PC density), GPIO3"
+		(exclude_from_sim no)
+		(at 224.79 22.86 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+		(uuid "b3ffe9d9-6200-4b66-8f7a-d278b6d621b6")
 	)
 	(sheet_instances
 		(path "/"

@@ -1,7 +1,7 @@
 # RadioFloppy
 
 WiFi-floppy-emulator voor de Atari ST op basis van een ESP32-S3 (Otronic DevKitC-clone,
-16 MB flash, 8 MB PSRAM) op de RadioFloppy-PCB revisie 2 (`hardware/v1.1`).
+16 MB flash, 8 MB PSRAM) op de RadioFloppy-PCB revisie 2 (opvolger in `hardware/v1.2`: dezelfde pinnen, plus GPIO3).
 Framework: ESP-IDF v5.5.5 (C).
 
 ## Hardwaretests
