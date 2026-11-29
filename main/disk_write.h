@@ -50,6 +50,10 @@ typedef struct {
     int64_t last_save_us;       /* esp_timer time of the last save, 0 = none */
 } write_status_t;
 
+/* Early in the start, before WiFi: take the receiver's DMA buffer (32 KiB
+ * of internal RAM in one piece) while it is still available. */
+void disk_write_reserve(void);
+
 /* Start the receiver and the save task (after flux_stream_init). */
 esp_err_t disk_write_init(void);
 

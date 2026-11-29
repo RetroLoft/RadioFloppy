@@ -554,13 +554,20 @@ void disk_write_status(write_status_t *st)
 
 /* ---- Start-up ------------------------------------------------------------------------ */
 
+void disk_write_reserve(void)
+{
+    if (!rx_buf) {
+        rx_buf = heap_caps_aligned_alloc(64, RX_SYMBOLS * sizeof(rmt_symbol_word_t),
+                                         MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    }
+}
+
 esp_err_t disk_write_init(void)
 {
     save_lock = xSemaphoreCreateMutex();
     prot_lock = xSemaphoreCreateMutex();
     rx_queue = xQueueCreate(4, sizeof(size_t));
-    rx_buf = heap_caps_aligned_alloc(64, RX_SYMBOLS * sizeof(rmt_symbol_word_t),
-                                     MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    disk_write_reserve();           /* normally done early in the start */
     rx_copy = heap_caps_malloc(RX_SYMBOLS * sizeof(rmt_symbol_word_t), MALLOC_CAP_SPIRAM);
     intervals = heap_caps_malloc(RX_SYMBOLS * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
 
@@ -583,8 +590,11 @@ esp_err_t disk_write_init(void)
         }
     }
     rx_ready = err == ESP_OK;
-    printf("Write: receiver %s (WDATA GPIO%d, RMT RX + DMA, %u symbols)\n",
-           rx_ready ? "ready" : esp_err_to_name(err), PIN_FDD_WDATA, RX_SYMBOLS);
+    printf("Write: receiver %s (WDATA GPIO%d, RMT RX + DMA, %u symbols; internal DMA RAM "
+           "left %u, largest block %u)\n",
+           rx_ready ? "ready" : esp_err_to_name(err), PIN_FDD_WDATA, RX_SYMBOLS,
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL),
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
     if (rx_ready) {
         xTaskCreatePinnedToCore(rx_task, "fdd_write", 4096, NULL, 12, NULL, 1);
     }
