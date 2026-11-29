@@ -343,6 +343,7 @@ static void start_http(void)
     cfg.core_id = 1;
     cfg.stack_size = 8192;
     cfg.lru_purge_enable = true;
+    cfg.max_uri_handlers = 10;
     cfg.recv_wait_timeout = 10;
     cfg.send_wait_timeout = 10;
 
@@ -356,6 +357,9 @@ static void start_http(void)
         { .uri = "/api/v1/setup/scan",  .method = HTTP_GET,  .handler = get_scan },
         { .uri = "/api/v1/setup/wifi",  .method = HTTP_PUT,  .handler = put_wifi },
         { .uri = "/api/v1/setup/exit",  .method = HTTP_POST, .handler = post_exit },
+        { .uri = "/favicon.ico",        .method = HTTP_GET,  .handler = api_get_icon },
+        { .uri = "/favicon.png",        .method = HTTP_GET,  .handler = api_get_icon },
+        { .uri = "/apple-touch-icon.png", .method = HTTP_GET, .handler = api_get_icon },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(server, &uris[i]);

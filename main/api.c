@@ -1863,10 +1863,20 @@ static esp_err_t get_index(httpd_req_t *req)
     return httpd_resp_send(req, index_html_start, index_html_end - index_html_start - 1);
 }
 
-static esp_err_t get_favicon(httpd_req_t *req)
+extern const char favicon_png_start[] asm("_binary_favicon_png_start");
+extern const char favicon_png_end[] asm("_binary_favicon_png_end");
+extern const char touch_png_start[] asm("_binary_apple_touch_icon_png_start");
+extern const char touch_png_end[] asm("_binary_apple_touch_icon_png_end");
+
+/* /favicon.ico, /favicon.png (32 px) and /apple-touch-icon.png (180 px,
+ * home screen of a phone): web/favicon.png, web/apple-touch-icon.png. */
+esp_err_t api_get_icon(httpd_req_t *req)
 {
-    httpd_resp_set_status(req, "204 No Content");
-    return httpd_resp_send(req, NULL, 0);
+    bool touch = strstr(req->uri, "apple-touch") != NULL;
+    httpd_resp_set_type(req, "image/png");
+    httpd_resp_set_hdr(req, "Cache-Control", "max-age=86400");
+    return touch ? httpd_resp_send(req, touch_png_start, touch_png_end - touch_png_start)
+                 : httpd_resp_send(req, favicon_png_start, favicon_png_end - favicon_png_start);
 }
 
 /* ---- Server ------------------------------------------------------------- */
@@ -1878,7 +1888,7 @@ esp_err_t api_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.core_id = 1;                    /* away from the floppy ISRs */
     cfg.stack_size = 8192;
-    cfg.max_uri_handlers = 32;
+    cfg.max_uri_handlers = 34;
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.recv_wait_timeout = 10;
     cfg.send_wait_timeout = 10;
@@ -1916,7 +1926,9 @@ esp_err_t api_start(void)
         { .uri = "/api/v1/debug/pin2", .method = HTTP_GET, .handler = get_debug_pin2 },
         { .uri = "/api/v1/debug/pin2", .method = HTTP_PUT, .handler = put_debug_pin2 },
         { .uri = "/",                 .method = HTTP_GET,    .handler = get_index },
-        { .uri = "/favicon.ico",      .method = HTTP_GET,    .handler = get_favicon },
+        { .uri = "/favicon.ico",      .method = HTTP_GET,    .handler = api_get_icon },
+        { .uri = "/favicon.png",      .method = HTTP_GET,    .handler = api_get_icon },
+        { .uri = "/apple-touch-icon.png", .method = HTTP_GET, .handler = api_get_icon },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(server, &uris[i]);

@@ -32,6 +32,7 @@ idf_component_register(SRCS "main.c"
                             "fw_version.c"
                        INCLUDE_DIRS "."
                        EMBED_TXTFILES "../web/index.html" "../web/setup.html"
+                       EMBED_FILES "../web/favicon.png" "../web/apple-touch-icon.png"
                        PRIV_REQUIRES esp_driver_gpio esp_driver_mcpwm esp_driver_rmt esp_driver_spi esp_driver_i2c esp_rom
                                      fatfs sdmmc esp_driver_sdspi
                                      esp_timer esp_psram heap spi_flash
