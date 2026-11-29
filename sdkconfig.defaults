@@ -52,3 +52,7 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 # TLS buffers (online update check) in PSRAM: the internal RAM is needed
 # for DMA (WDATA receiver, SPI).
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# The AES accelerator works by DMA: with TLS buffers in PSRAM it needs an
+# internal bounce buffer of up to a TLS record (16 KiB), which is often
+# not free ("esp-aes: Failed to allocate memory"). Software AES needs none.
+# CONFIG_MBEDTLS_HARDWARE_AES is not set

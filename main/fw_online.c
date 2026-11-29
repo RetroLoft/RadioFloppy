@@ -123,7 +123,8 @@ static bool time_known(void)
 /* ---- HTTPS ------------------------------------------------------------------- */
 
 /* GET url, following redirects (GitHub sends assets to another host).
- * On success the headers are read: *len is the Content-Length (-1: none). */
+ * On success the headers are read: *len is the Content-Length (0: none,
+ * e.g. chunked). */
 static esp_err_t http_get(const char *url, const char *accept, esp_http_client_handle_t *out,
                           int64_t *len, char *why, size_t why_size)
 {
@@ -159,6 +160,14 @@ static esp_err_t http_get(const char *url, const char *accept, esp_http_client_h
             }
             esp_http_client_delete_header(c, "Accept");     /* the asset host wants none */
             continue;
+        }
+        if (*len < 0 || code <= 0) {
+            snprintf(why, why_size, "no answer from GitHub (%s)",
+                     *len == -1 ? "ESP_FAIL" : *len < 0 ? esp_err_to_name((esp_err_t)-*len)
+                                                         : "no status");
+            esp_http_client_close(c);
+            esp_http_client_cleanup(c);
+            return ESP_FAIL;
         }
         if (code != 200) {
             snprintf(why, why_size, code == 404 ? "not found (HTTP 404)" :
