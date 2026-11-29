@@ -10,7 +10,10 @@
  *   WPROT   = active && !writable           (read-only disk, see drive_set_writable)
  *   INDEX   = active && disk && MOTOR on
  *   RDATA   = active && disk && MOTOR on && WGATE inactive
- *   READY, DSKCHG: never driven
+ *   READY: never driven
+ *   DSKCHG (J1 pin 2): never driven, unless drive_set_pin2() says
+ *            otherwise (test switch for HD on the Falcon): DENSITY =
+ *            active && disk && HD disk; LOW = active
  *
  * Disk change: for DRIVE_MEDIA_CHANGE_MS after a swap WPROT is inverted
  * (released for a read-only disk, asserted for a writable one) and
@@ -120,6 +123,18 @@ typedef enum {
  * disk; the computer just sees the door opened and closed.
  */
 drive_swap_t drive_swap_media(void (*swap)(void *), void *arg, bool present, bool allow_selected);
+
+/* The inserted disk is HD (for pin 2 in DRIVE_PIN2_DENSITY mode). */
+void drive_set_hd(bool hd);
+
+/* What J1 pin 2 does (not saved; DRIVE_PIN2_OFF after a restart). */
+typedef enum {
+    DRIVE_PIN2_OFF,         /* never driven (pin 2 stays high) */
+    DRIVE_PIN2_DENSITY,     /* low while selected with an HD disk in */
+    DRIVE_PIN2_LOW,         /* low while selected */
+} drive_pin2_t;
+void drive_set_pin2(drive_pin2_t mode);
+drive_pin2_t drive_get_pin2(void);
 
 /* Armed by the start-up guard. */
 bool drive_is_armed(void);

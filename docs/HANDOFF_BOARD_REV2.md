@@ -85,10 +85,11 @@ SW_NEXT 19), UART0.
   validated and only used below `/sd`; created when missing. The user's
   card has `My Floppies` set.
 
-## Board v1.2 (ordered 2026-11-08, not tested yet)
+## Board v1.2 (built 2026-11-29, in the user's Falcon)
 
-Design in `hardware/v1.2`, the successor of rev 2. No board has been built
-yet, so nothing below is verified on hardware. The rev 2 design as it runs
+Design in `hardware/v1.2`, the successor of rev 2. Soldered by hand on a
+hotplate (R2/R3 got 330R instead of 390R; the schematic keeps 390R), with
+a new DevKitC. Test results are below the specification. The rev 2 design as it runs
 today is the `hardware/v1.1` directory in the git history (up to 9e126d7).
 Pin map: the same as rev 2, plus GPIO3. GPIO33-37 stay unusable (octal
 PSRAM).
@@ -122,11 +123,21 @@ The 1k value comes from reference designs (an enhanced Gotek type board:
 1k on MOTOR, DIR, STEP, WDATA, WGATE, SIDE; the HxC CPLD board: 1k on
 seven inputs), it was not measured on a real drive.
 
-To do when the boards are in:
+Test results (2026-11-29, Falcon, RadioFloppy as internal drive A:):
 
-- Check that the Falcon sees the drive.
-- MOTOR read as on while the ST is idle on rev 2 (probably no pull-up):
-  check that it goes off now.
+- **The Falcon sees the drive** once `drive_select` is DS0 (A:). The
+  settings came along on the old flash chip and still said DS1.
+- Idle levels: all inputs high (DS0, DS1, MOTOR, DIR, STEP, WDATA, WGATE,
+  SIDE). DIR, STEP and WGATE were low on rev 2. **MOTOR now goes off**, so
+  "motor off 2 s" saves work as intended.
+- A game loads; HD disks work (see *HD disks* below).
+- First power-up: brownout resets at `phy_init` (WiFi start) on USB
+  power; fixed on the user's side (power), not a firmware issue.
+- This DevKitC **resets when its UART port is opened** (the old one did
+  not): opening the serial port to read the log restarts RadioFloppy.
+
+Still to do on v1.2:
+
 - **Measure "computer off" again** (`drive.input_levels`). The STEP+WGATE
   rule above was measured with these lines floating. With 1k to +5 V it
   may no longer see them low, so the rule may have to change. Also check
@@ -134,6 +145,40 @@ To do when the boards are in:
   supply, so up to about 5 mA per pull-up goes into unpowered chips.
 - Check the other machines' levels the same way (STE, Mega, a machine
   without an internal drive).
+- The open setup WiFi (both buttons 10 s) is not tested yet.
+
+### HD disks (2026-11-29)
+
+1.44 MB `.ST` images (80/2/18, also 79-84 cylinders) are played at 500
+kbit/s: 200 000 cells of 1 us per track, GAP3 84 (`mfm_layout(18)`).
+Read-only for now (writing needs the write decoder at 1 us cells).
+
+- **Track memory**: one region of 4.37 MB holds two DD buffers (A/B) or
+  one HD disk (4.2 MB). The track stride is a variable
+  (`disk_track_stride`: 13000 DD, 25000 HD, 0 = no disk on a blank
+  track), so a change of stride always goes through the blank track (see
+  `disk_image.c`). When the new or the current disk is HD the current
+  disk is taken out first (`take_out_current`), then the new one built.
+- **From the SD card** an HD file is read track by track straight into
+  the tracks (`disk_prepare_hd_sd`): 1.44 MB in one piece of PSRAM is
+  often not free next to the kept sectors of a DD disk (measured: largest
+  block 1.3 MB with 3 MB free). About 3.3 s without a disk. PSRAM uploads
+  and the start-up disk still load the whole file.
+- The PSRAM upload buffer is no longer kept after it became the active
+  disk (it was never used again and blocked up to 1.44 MB).
+- `GET /status` → `psram_largest`: largest free PSRAM block.
+- **Falcon**: reads HD with J1 pin 2 not driven (high), so it detects
+  HD itself. Test: `HD_TEST.ST` (FAT12, 3 text files made by a script):
+  free space and file sizes right, the 1 064 000-byte file copied to the
+  hard disk without errors. The real Falcon drive, powered without cable,
+  measured 5 V on pin 2 with any disk (inconclusive: its outputs are
+  probably gated by select).
+- **Pin 2 test switch** `PUT /api/v1/debug/pin2` (`off`, `density` = low
+  with an HD disk while selected, `low`), not saved: for PC and Amiga
+  later.
+
+Next: HD writing (decoder at 1 us cells, keep the 1.44 MB of sectors:
+PSRAM budget), a blank HD disk in the web page, HFE at 500 kbit/s.
 
 Firmware still to write (the `machine` setting exists, only Atari is
 supported):

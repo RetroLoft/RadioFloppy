@@ -127,20 +127,29 @@ Raw `.ST` images (sector dumps without header) with
 | Property          | Supported                                      |
 | ----------------- | ---------------------------------------------- |
 | Cylinders         | 79–84 (with 79, track 79 reads as unformatted) |
-| Sectors per track | 9, 10 or 11 (512 bytes)                        |
-| Sides             | 1 or 2                                         |
-| File size         | up to 946 176 bytes (84/2/11)                  |
+| Sectors per track | DD: 9, 10 or 11 (512 bytes); HD: 18            |
+| Sides             | DD: 1 or 2; HD: 2                              |
+| File size         | up to 1 548 288 bytes (84/2/18)                |
 
 Examples: 360 KiB (80/1/9), 400 KiB (80/1/10), 410 KiB (82/1/10, e.g.
 Nebulus), 440 KiB (80/1/11), 720 KiB (80/2/9), 800 KiB (80/2/10), 820 KiB
-(82/2/10), 880 KiB (80/2/11).
+(82/2/10), 880 KiB (80/2/11), 1.44 MB HD (80/2/18).
+
+**HD disks** (18 sectors, 1.44 MB) are played at 500 kbit/s: 200 000
+bitcells of 1 µs per track, GAP3 84, as a PC 1.44 MB disk. Tested on a
+Falcon (it reads them with J1 pin 2 not driven, see
+[Pin 2](#pin-2-test-switch-debug)). They are **read-only for now**. An HD
+disk needs the whole track memory, so the drive has no disk for a moment
+whenever the new disk or the current one is HD: the current disk is taken
+out first, then the new one is built (from the SD card it is read track
+by track, about 3 s for 1.44 MB).
 
 The geometry follows from the file size alone (no supported size fits two
 geometries). The boot sector (BPB) is only checked and reported in the
 device log: many game disks have a custom or stale one, and some dumps are
 shorter than their file system — the missing tracks then read as
 unformatted, as they would from the real disk. Other geometries (8 sectors, 40 or 70
-cylinders, HD with 18 sectors, …) are recognised but not supported
+cylinders, 15 or 20 sectors, …) are recognised but not supported
 (`UNSUPPORTED_GEOMETRY`); anything above 1.5 MiB (1 572 864 bytes) is
 refused as `IMAGE_TOO_LARGE`. `.MSA` is not supported. The Atari can write to
 an .ST file on the SD card unless the file is read-only (see
@@ -167,7 +176,7 @@ keep the exact duration of every revolution. Weak bits (`RAND`) are
 not yet played as random data.
 
 The track layout follows FlashFloppy: GAP3 84 (9 sectors), 30 (10
-sectors) or 3 with interleave 2 (11 sectors). An 11-sector track is
+sectors) or 3 with interleave 2 (11 sectors); HD: GAP3 84 (18 sectors). An 11-sector track is
 longer than a standard track and is played with slightly shorter bitcells
 (1.945 µs instead of 2 µs), so a revolution still takes 200 ms.
 
@@ -227,6 +236,8 @@ web page asks for the token.
 | `GET /api/v1/system/update`     |       | Check for firmware updates (placeholder)    |
 | `GET /api/v1/debug/flux`        |       | Flux monitor results (debug)                |
 | `PUT /api/v1/debug/flux`        | (yes) | Switch the flux monitor on/off, reset it    |
+| `GET /api/v1/debug/pin2`        |       | What J1 pin 2 does (debug)                  |
+| `PUT /api/v1/debug/pin2`        | (yes) | Set what J1 pin 2 does (not saved)          |
 
 ---
 
@@ -294,7 +305,7 @@ The active disk.
 | `sd_copy`             | Only for `sd`: `true` when it was read from its copy in the flash (the card was not available at start-up) |
 | `image_changed_since` | Only for `sd`: the file was replaced or deleted since; the drive still plays the disk as it was when inserted |
 | `name`, `size`, `crc32` | The disk image (`name`: the file name without extension)      |
-| `sides`, `cylinders`, `sectors` | Geometry of an .ST image: 1 or 2 sides, 79–84 cylinders, 9–11 sectors per track |
+| `sides`, `cylinders`, `sectors` | Geometry of an .ST image: 1 or 2 sides, 79–84 cylinders, 9–11 sectors per track (18: HD) |
 | `write`               | Write state of the inserted disk, see [Writing](#writing)        |
 
 ---
@@ -656,6 +667,17 @@ are only driven while the drive is selected). Off after every start.
 | `failures` | The last 16 checks with mismatches: the first one (interval number, cell of the track, expected and measured interval) |
 | `hfe.late_pulses` | HFE INDEX pulses that came after their tick (should stay 0) |
 
+### Pin 2 test switch (debug)
+
+J1 pin 2 is disk change on the Atari ST and Amiga, and density (low = HD)
+on a PC. RadioFloppy does not drive it (it stays high), which is what the
+Falcon needs for HD as well. For trying other computers:
+
+`PUT /api/v1/debug/pin2` `{"mode": "off" | "density" | "low"}`: `off` =
+never driven (default after every start), `density` = low while the drive
+is selected with an HD disk in, `low` = low while the drive is selected.
+`GET /api/v1/debug/pin2` → `{"mode": "off", "hd_disk": true}`.
+
 ## Writing
 
 The Atari can write to an **.ST file on the SD card** that is not
@@ -804,7 +826,7 @@ change. A failed upload carries the same `error` inside its upload object.
 | 409  | `MACHINE_NOT_SUPPORTED` | Floppy emulation is off for this computer — choose `ATARI` and restart |
 | 413  | `IMAGE_TOO_LARGE`      | .ST up to 1 572 864 bytes; HFE up to 8 MiB and the track buffer |
 | 422  | `INVALID_IMAGE`        | The file is not a floppy image                         |
-| 422  | `UNSUPPORTED_GEOMETRY` | Use an image with 79–84 tracks and 9–11 sectors        |
+| 422  | `UNSUPPORTED_GEOMETRY` | Use an image with 79–84 tracks and 9–11 (or 18) sectors |
 | 422  | `CHECKSUM_MISMATCH`    | The file was damaged in transit — send it again        |
 | 422  | `UNSUPPORTED_FORMAT`   | A file type or format that cannot be played (yet), e.g. HFEv2 |
 | 422  | `INVALID_NAME`         | Follow the name rules                                  |
@@ -893,7 +915,7 @@ A complete test suite that exercises every endpoint and error is in
 
 | Item                          | Value                                             |
 | ----------------------------- | ------------------------------------------------- |
-| .ST size / geometry           | 79–84 cyl, 9–11 sectors, 1–2 sides (up to 946 176 bytes); upload limit 1.5 MiB |
+| .ST size / geometry           | 79–84 cyl, 9–11 sectors, 1–2 sides, or 18 sectors (HD), 2 sides (up to 1 548 288 bytes); upload limit 1.5 MiB |
 | HFE file                      | up to 8 MiB and what fits the track buffer; its flash copy up to 3 MiB |
 | PSRAM images                  | 1                                                 |
 | Uploads at the same time      | 1                                                 |

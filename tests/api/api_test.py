@@ -15,6 +15,7 @@ import http.client
 import json
 import os
 import socket
+import struct
 import sys
 import time
 import urllib.parse
@@ -254,8 +255,8 @@ def main():
     print("invalid requests")
     r = call("POST", "/api/v1/uploads", {"filename": "big.st", "size": 1572865, "destination": "psram"})
     check(r[0] == 413 and err(r) == "IMAGE_TOO_LARGE", "1 572 865 bytes (> 1.5 MiB): IMAGE_TOO_LARGE")
-    r = call("POST", "/api/v1/uploads", {"filename": "hd.st", "size": 1474560, "destination": "psram"})
-    check(r[0] == 422 and err(r) == "UNSUPPORTED_GEOMETRY", "HD 80/2/18: UNSUPPORTED_GEOMETRY")
+    r = call("POST", "/api/v1/uploads", {"filename": "pc12.st", "size": 1228800, "destination": "psram"})
+    check(r[0] == 422 and err(r) == "UNSUPPORTED_GEOMETRY", "1.2 MB 80/2/15: UNSUPPORTED_GEOMETRY")
     r = call("POST", "/api/v1/uploads", {"filename": "seventy.st", "size": 645120, "destination": "psram"})
     check(r[0] == 422 and err(r) == "UNSUPPORTED_GEOMETRY", "70/2/9 size: UNSUPPORTED_GEOMETRY")
     r = call("POST", "/api/v1/uploads", {"filename": "odd.st", "size": 1000, "destination": "psram"})
@@ -312,6 +313,20 @@ def main():
           "current: psram, Retroloft test, 2 sides")
     check(cur["write"]["state"] == "read_only", "a temporary disk is write-protected")
 
+    print("HD disk (1.44 MB)")
+    hd = bytearray(1474560)
+    hd[11:28] = struct.pack("<HBHBHHBHHH", 512, 1, 1, 2, 224, 2880, 0xF0, 9, 18, 2)
+    c, d = upload(bytes(hd), "HD test.st", destination="psram")
+    check(c[0] == 201 and d and d[0] == 200 and d[1]["active"], "HD upload done and active")
+    cur = current()
+    check(cur["cylinders"] == 80 and cur["sides"] == 2 and cur["sectors"] == 18,
+          "current: 80/2/18")
+    check(cur["write"]["state"] == "read_only", "an HD disk is read-only (for now)")
+    c, d = upload(rl, "Retroloft test.st", destination="psram")
+    cur = current()
+    check(c[0] == 201 and d and d[0] == 200 and cur["sectors"] == 9,
+          "back from HD to a DD disk")
+
     if have_sd:
         sd_tests(cc)
     else:
@@ -319,7 +334,8 @@ def main():
 
     if start.get("source") == "sd" and start.get("sd_path"):
         r = call("PUT", "/api/v1/current", {"sd_path": start["sd_path"]})
-        check(r[0] == 200, "the disk of the start inserted again (%s)" % start["sd_path"])
+        check(r[0] == 200, "the disk of the start inserted again (%s)%s"
+              % (start["sd_path"], "" if r[0] == 200 else ": %d %s" % (r[0], r[1])))
 
     print("\n%s" % ("ALL API TESTS PASSED" if not failures else "%d FAILED" % failures))
     sys.exit(1 if failures else 0)

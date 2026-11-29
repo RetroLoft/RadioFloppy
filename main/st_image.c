@@ -15,20 +15,28 @@ static int le16(const uint8_t *p)
 
 static int supported(int cyl, int spt, int heads)
 {
-    return cyl >= ST_MIN_CYLS && cyl <= ST_MAX_CYLS &&
-           spt >= ST_MIN_SECTORS && spt <= ST_MAX_SECTORS && heads >= 1 && heads <= 2;
+    if (cyl < ST_MIN_CYLS || cyl > ST_MAX_CYLS || heads < 1 || heads > 2) {
+        return 0;
+    }
+    return (spt >= ST_MIN_SECTORS && spt <= ST_MAX_SECTORS) ||
+           (spt == ST_HD_SECTORS && heads == 2);
 }
 
 /*
  * Supported geometry for this size with the given sectors/sides (0 = any),
- * preferring 9, then 10, then 11 sectors and one side. 0 if none.
+ * preferring 9, then 10, then 11 sectors and one side, then HD. No size
+ * fits both a DD and an HD geometry (HD has two sides, so a DD reading
+ * would need 158 cylinders or more). 0 if none.
  */
 static int find_geometry(uint32_t size, int want_spt, int want_heads, int *cyl, int *spt,
                          int *heads)
 {
     uint32_t sectors = size / SECTOR;
 
-    for (int s = ST_MIN_SECTORS; s <= ST_MAX_SECTORS; s++) {
+    static const int spts[] = { 9, 10, 11, ST_HD_SECTORS };
+
+    for (size_t i = 0; i < sizeof(spts) / sizeof(spts[0]); i++) {
+        int s = spts[i];
         for (int h = 1; h <= 2; h++) {
             if ((want_spt && s != want_spt) || (want_heads && h != want_heads) ||
                 sectors % (s * h)) {
@@ -97,7 +105,8 @@ st_result_t st_check_size(uint32_t size, st_info_t *info)
     if (plausible_geometry(size / SECTOR, &c, &s, &h)) {
         snprintf(info->detail, sizeof(info->detail),
                  "%lu bytes looks like %d cyl / %d sides / %d sectors; supported is "
-                 "79-84 cyl / 1-2 sides / 9-11 sectors", (unsigned long)size, c, h, s);
+                 "79-84 cyl / 1-2 sides / 9-11 sectors, or 2 sides / 18 sectors (HD)",
+                 (unsigned long)size, c, h, s);
         return ST_UNSUPPORTED;
     }
     snprintf(info->detail, sizeof(info->detail),
@@ -121,7 +130,7 @@ st_result_t st_check_image(const uint8_t *data, uint32_t size, st_info_t *info)
      */
     int bps = le16(data + 11), spt = le16(data + 24), heads = le16(data + 26);
     int total = le16(data + 19);
-    if (bps != SECTOR || spt < 8 || spt > 11 || heads < 1 || heads > 2 || total <= 0) {
+    if (bps != SECTOR || spt < 8 || spt > 21 || heads < 1 || heads > 2 || total <= 0) {
         snprintf(info->detail, sizeof(info->detail),
                  "no standard BPB in the boot sector (custom boot sector?)");
         return ST_OK;

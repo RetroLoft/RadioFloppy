@@ -38,6 +38,8 @@ static volatile bool writable;          /* WPROT released: see drive_set_writabl
 static volatile int64_t last_index_us;  /* start of the last INDEX pulse */
 static drive_write_start_t write_start; /* last WGATE assertion */
 static bool wrote_while_selected;       /* WGATE since our drive was selected */
+static bool disk_hd;                    /* the inserted disk is HD */
+static drive_pin2_t pin2_mode = DRIVE_PIN2_OFF;
 
 int IRAM_ATTR drive_cylinder(void)
 {
@@ -68,6 +70,9 @@ static void IRAM_ATTR update_outputs_locked(drive_status_t *st)
     /* GPIO HIGH = ULN2003A pulls the Shugart line LOW = asserted. */
     gpio_ll_set_level(&GPIO, PIN_FDD_TRK0, st->track0);
     gpio_ll_set_level(&GPIO, PIN_FDD_WPROT, st->wprot);
+    gpio_ll_set_level(&GPIO, PIN_FDD_DSKCHG,
+                      pin2_mode == DRIVE_PIN2_LOW ? active
+                      : pin2_mode == DRIVE_PIN2_DENSITY ? active && disk && disk_hd : false);
     flux_gate(st->rdata, st->index);
 
     if (!active) {
@@ -251,6 +256,31 @@ drive_swap_t drive_swap_media(void (*swap)(void *), void *arg, bool present, boo
     }
     portEXIT_CRITICAL(&drive_lock);
     return done;
+}
+
+void drive_set_hd(bool hd)
+{
+    drive_status_t st;
+
+    portENTER_CRITICAL(&drive_lock);
+    disk_hd = hd;
+    update_outputs_locked(&st);
+    portEXIT_CRITICAL(&drive_lock);
+}
+
+void drive_set_pin2(drive_pin2_t mode)
+{
+    drive_status_t st;
+
+    portENTER_CRITICAL(&drive_lock);
+    pin2_mode = mode;
+    update_outputs_locked(&st);
+    portEXIT_CRITICAL(&drive_lock);
+}
+
+drive_pin2_t drive_get_pin2(void)
+{
+    return pin2_mode;
 }
 
 void drive_set_writable(bool on)

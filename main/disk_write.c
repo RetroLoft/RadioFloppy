@@ -122,6 +122,9 @@ static const char *protect_reason(void)
     if (!sd_card_present()) {
         return "no SD card";
     }
+    if (MFM_IS_HD(d.sectors)) {
+        return "HD disk (read-only for now)";
+    }
     if (!disk_writable_data()) {
         return "no memory to keep the sectors";
     }

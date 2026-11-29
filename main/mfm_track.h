@@ -1,13 +1,15 @@
 /*
- * IBM/ISO MFM track generation for Atari ST DD disks (512-byte sectors,
- * 9, 10 or 11 per track, 250 kbit/s, 300 rpm). Layout follows FlashFloppy
+ * IBM/ISO MFM track generation for Atari disks (512-byte sectors, 300 rpm):
+ * DD with 9, 10 or 11 per track at 250 kbit/s, HD with 18 at 500 kbit/s.
+ * Layout follows FlashFloppy
  * src/image/img.c for .ST images: no IAM, GAP4a 80, GAP2 22, GAP3 per
  * sector count (9: 84, 10: 30, 11: 3 with interleave 2), pre-index gap up
  * to the track length.
  *
- * A track normally has 100000 bitcells (200 ms at 2 us). 11 sectors do not
- * fit: that track is longer and is played with slightly shorter bitcells
- * so one revolution still takes 200 ms (as FlashFloppy does).
+ * A DD track normally has 100000 bitcells (200 ms at 2 us). 11 sectors do
+ * not fit: that track is longer and is played with slightly shorter
+ * bitcells so one revolution still takes 200 ms (as FlashFloppy does). An
+ * HD track has 200000 bitcells (1 us), GAP3 84 as a PC 1.44 MB disk.
  *
  * Plain C, no ESP-IDF dependencies (also built in the host tests).
  */
@@ -18,10 +20,18 @@
 
 #define MFM_SECTOR_SIZE     512
 #define MFM_MIN_SECTORS     9
-#define MFM_MAX_SECTORS     11
-#define MFM_TRACK_CELLS     100000      /* standard track: 200 ms / 2 us */
-#define MFM_MAX_CELLS       104000      /* room for the longest layout */
-#define MFM_MAX_BYTES       (MFM_MAX_CELLS / 8)     /* track buffer stride */
+#define MFM_DD_MAX_SECTORS  11
+#define MFM_HD_SECTORS      18
+#define MFM_MAX_SECTORS     MFM_HD_SECTORS
+#define MFM_TRACK_CELLS     100000      /* standard DD track: 200 ms / 2 us */
+#define MFM_HD_TRACK_CELLS  200000      /* HD track: 200 ms / 1 us */
+#define MFM_DD_MAX_CELLS    104000      /* room for the longest DD layout */
+#define MFM_DD_BYTES        (MFM_DD_MAX_CELLS / 8)      /* DD track buffer stride */
+#define MFM_HD_BYTES        (MFM_HD_TRACK_CELLS / 8)    /* HD track buffer stride */
+#define MFM_MAX_BYTES       MFM_HD_BYTES                /* the longest track */
+
+/* An HD layout (500 kbit/s): more sectors than a DD track can hold. */
+#define MFM_IS_HD(sectors)  ((sectors) > MFM_DD_MAX_SECTORS)
 
 /*
  * TOS formats 720 kB disks with a sector skew (FlashFloppy: cskew 4,
@@ -35,13 +45,13 @@
 #endif
 
 typedef struct {
-    int sectors;            /* per track, 9..11 */
+    int sectors;            /* per track, 9..11 or 18 */
     int gap3;
     int interleave;
     uint32_t cells;         /* bitcells per track (multiple of 32) */
 } mfm_layout_t;
 
-/* Track layout for a number of 512-byte sectors (9..11). */
+/* Track layout for a number of 512-byte sectors (9..11, or 18 for HD). */
 mfm_layout_t mfm_layout(int sectors);
 
 /*

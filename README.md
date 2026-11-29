@@ -53,7 +53,9 @@ onder de ingestelde root directory. De externe flash bevat alleen de instellinge
 de laatste disk (`docs/FLASH_LAYOUT.md`), zodat RadioFloppy ook zonder kaart met die disk start.
 De oude imagebibliotheek op de flash wordt bij de eerste start van deze firmware gewist. De Atari
 kan schrijven naar .ST-bestanden zonder het FAT-kenmerk alleen-lezen (slotje op de website); een
-save gaat eerst naar de kopie in de flash (journaal) en dan naar het bestand op de kaart. `images/RETROLOFT_TEST_720K.ST` is alleen een testbestand in de
+save gaat eerst naar de kopie in de flash (journaal) en dan naar het bestand op de kaart. Naast
+DD-disks (9–11 sectoren, 250 kbit/s) speelt RadioFloppy ook HD-disks van 1,44 MB (18 sectoren,
+500 kbit/s), voorlopig alleen-lezen; getest op een Atari Falcon. `images/RETROLOFT_TEST_720K.ST` is alleen een testbestand in de
 repository. Commerciële images blijven lokaal (`.gitignore`).
 
 Volledige pinmapping: `main/board_pins.h`.

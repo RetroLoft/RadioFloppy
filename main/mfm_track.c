@@ -1,5 +1,5 @@
 /*
- * IBM/ISO MFM track generation for Atari ST DD disks.
+ * IBM/ISO MFM track generation for Atari ST disks (DD and HD).
  * See mfm_track.h. Reference: FlashFloppy src/image/img.c (mfm_prep_track,
  * mfm_read_track) and src/image/mfm.c.
  */
@@ -32,16 +32,19 @@ uint16_t mfm_crc16(const uint8_t *buf, int len, uint16_t crc)
 
 mfm_layout_t mfm_layout(int sectors)
 {
-    /* FlashFloppy img_type[]: GAP3 and interleave per sector count. */
+    /* FlashFloppy img_type[]: GAP3 and interleave per sector count. HD:
+     * 18 sectors with GAP3 84, as a PC 1.44 MB disk. */
+    bool hd = MFM_IS_HD(sectors);
     mfm_layout_t l = {
         .sectors = sectors,
-        .gap3 = sectors <= 9 ? 84 : sectors == 10 ? 30 : 3,
-        .interleave = sectors >= 11 ? 2 : 1,
+        .gap3 = sectors <= 9 || hd ? 84 : sectors == 10 ? 30 : 3,
+        .interleave = sectors == 11 ? 2 : 1,
     };
     uint32_t bytes = GAP_4A + sectors * (SECTOR_OVERHEAD + l.gap3);
     uint32_t cells = bytes * 16;
-    if (cells < MFM_TRACK_CELLS) {
-        cells = MFM_TRACK_CELLS;        /* pre-index gap fills the rest */
+    uint32_t standard = hd ? MFM_HD_TRACK_CELLS : MFM_TRACK_CELLS;
+    if (cells < standard) {
+        cells = standard;               /* pre-index gap fills the rest */
     }
     l.cells = (cells + 31) & ~31u;      /* as FlashFloppy: multiple of 32 */
     return l;

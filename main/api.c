@@ -1577,6 +1577,52 @@ static esp_err_t put_debug_flux(httpd_req_t *req)
     return send_json(req, "200 OK", flux_monitor_json());
 }
 
+/* ---- Pin 2 test switch (HD on the Falcon) --------------------------------------- */
+
+static const char *const pin2_names[] = { "off", "density", "low" };
+
+static cJSON *pin2_json(void)
+{
+    disk_info_t d;
+    disk_get_current(&d);
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "mode", pin2_names[drive_get_pin2()]);
+    cJSON_AddBoolToObject(root, "hd_disk", d.sectors > MFM_DD_MAX_SECTORS);
+    return root;
+}
+
+/* GET /api/v1/debug/pin2 */
+static esp_err_t get_debug_pin2(httpd_req_t *req)
+{
+    return send_json(req, "200 OK", pin2_json());
+}
+
+/* PUT /api/v1/debug/pin2 {"mode": "off" | "density" | "low"} (not saved) */
+static esp_err_t put_debug_pin2(httpd_req_t *req)
+{
+    if (!authorized(req)) {
+        return ESP_OK;
+    }
+    cJSON *body = read_json(req);
+    if (!body) {
+        return ESP_OK;
+    }
+    const cJSON *jm = cJSON_GetObjectItem(body, "mode");
+    int mode = -1;
+    for (int i = 0; cJSON_IsString(jm) && i < 3; i++) {
+        if (strcmp(jm->valuestring, pin2_names[i]) == 0) {
+            mode = i;
+        }
+    }
+    cJSON_Delete(body);
+    if (mode < 0) {
+        return send_error(req, HTTP_400, "INVALID_REQUEST", "\"mode\": \"off\", \"density\" or \"low\"");
+    }
+    drive_set_pin2((drive_pin2_t)mode);
+    printf("Pin 2: %s\n", pin2_names[mode]);
+    return send_json(req, "200 OK", pin2_json());
+}
+
 static esp_err_t get_update(httpd_req_t *req)
 {
     cJSON *root = cJSON_CreateObject();
@@ -1662,6 +1708,8 @@ esp_err_t api_start(void)
         { .uri = "/api/v1/system/update",  .method = HTTP_GET,  .handler = get_update },
         { .uri = "/api/v1/debug/flux", .method = HTTP_GET, .handler = get_debug_flux },
         { .uri = "/api/v1/debug/flux", .method = HTTP_PUT, .handler = put_debug_flux },
+        { .uri = "/api/v1/debug/pin2", .method = HTTP_GET, .handler = get_debug_pin2 },
+        { .uri = "/api/v1/debug/pin2", .method = HTTP_PUT, .handler = put_debug_pin2 },
         { .uri = "/",                 .method = HTTP_GET,    .handler = get_index },
         { .uri = "/favicon.ico",      .method = HTTP_GET,    .handler = get_favicon },
     };

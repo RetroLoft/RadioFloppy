@@ -4,10 +4,11 @@
  * Images are raw .ST sector dumps (79-84 cylinders, 9-11 x 512 bytes, 1 or
  * 2 sides) or HFE files, from the SD card (or the copy of the last one in
  * the flash, disk_copy.h) or a temporary upload. Every
- * track is encoded once into a PSRAM track buffer (80 x 2 x 12500 bytes),
- * so a STEP or SIDE change never waits for encoding; side 1 of a
- * single-sided image is an unformatted track. New images go into the
- * inactive buffer and are verified before the buffers are swapped. */
+ * track is encoded once into a PSRAM track buffer (84 x 2 x 13000 bytes,
+ * HD 84 x 2 x 25000), so a STEP or SIDE change never waits for encoding;
+ * side 1 of a single-sided image is an unformatted track. New images go
+ * into the inactive buffer and are verified before the buffers are
+ * swapped; HD uses both buffers (see disk_image.h). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,11 +34,23 @@
 #include "settings.h"
 
 uint8_t *volatile disk_tracks;
+volatile uint32_t disk_track_stride = MFM_DD_BYTES;
 volatile uint32_t disk_track_cells = MFM_TRACK_CELLS;
 volatile uint8_t disk_tracks_kind = DISK_TRACKS_MFM;
 
-static uint8_t *track_buf[2];       /* A/B track buffers in PSRAM */
-static int active_buf;              /* index of the buffer in use */
+/*
+ * The track region: two DD buffers (dd_buf[0], dd_buf[1]) or one HD disk
+ * from its start. While it is rebuilt for HD the drive plays blank_track
+ * (stride 0: every track the same, MFM_MAX_BYTES long, no disk). The flux
+ * ISR reads disk_tracks and disk_track_stride separately, so a change of
+ * stride always goes through the blank track: stride 0 is set before the
+ * pointer to the blank track, and a new pointer before its stride.
+ */
+static uint8_t *region;
+static uint8_t *dd_buf[2];
+static uint8_t *blank_track;
+static uint8_t *active_ptr;         /* the tracks in use */
+static bool active_hd;              /* they fill the region */
 static disk_info_t current = { .source = DISK_SRC_NONE };
 static portMUX_TYPE info_lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -47,13 +60,29 @@ static const uint8_t *sector_data(const uint8_t *raw, const disk_info_t *g, int 
     return raw + (size_t)(cyl * g->heads + head) * g->sectors * MFM_SECTOR_SIZE;
 }
 
-static uint8_t *track_ptr(uint8_t *buf, int cyl, int head)
+static uint8_t *track_ptr(uint8_t *buf, uint32_t stride, int cyl, int head)
 {
-    return buf + (size_t)(cyl * DISK_MAX_HEADS + head) * MFM_MAX_BYTES;
+    return buf + (size_t)(cyl * DISK_MAX_HEADS + head) * stride;
 }
 
+static uint8_t *prepared_ptr;       /* where the next disk is built */
+static uint32_t prepared_stride;
+static bool prepared_hd;
 static uint32_t prepared_cells;     /* track length in the inactive buffer */
 static uint8_t prepared_kind;       /* DISK_TRACKS_* in the inactive buffer */
+
+/* The DD buffer not in use (only while no HD disk is active). */
+static uint8_t *inactive_dd(void)
+{
+    return active_ptr == dd_buf[1] ? dd_buf[0] : dd_buf[1];
+}
+
+/* A work buffer for one track: internal RAM if there is room. */
+static uint8_t *track_work_alloc(void)
+{
+    return heap_caps_malloc_prefer(MFM_MAX_BYTES, 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT,
+                                   MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
 
 /*
  * Sector data of the active disk, kept for writing (.ST from the SD
@@ -75,16 +104,20 @@ volatile uint32_t disk_media_gen;   /* +1 per disk change */
  * cylinders beyond the image up to DISK_MAX_CYLS are unformatted tracks
  * of the same length. raw NULL: no disk, all tracks unformatted.
  */
-static esp_err_t build_tracks(uint8_t *buf, const uint8_t *raw, const disk_info_t *g,
-                              uint32_t *cells_out)
+static esp_err_t build_tracks(uint8_t *buf, uint32_t stride, const uint8_t *raw,
+                              const disk_info_t *g, uint32_t *cells_out)
 {
     static uint8_t *blank;          /* unformatted track, rebuilt per length */
     static uint32_t blank_cells;
     mfm_layout_t layout = mfm_layout(raw ? g->sectors : MFM_MIN_SECTORS);
-    uint8_t *work = heap_caps_malloc(MFM_MAX_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    uint8_t *work = track_work_alloc();
 
+    if (layout.cells / 8 > stride) {
+        free(work);
+        return ESP_ERR_INVALID_SIZE;
+    }
     if (!blank) {
-        blank = heap_caps_malloc(MFM_MAX_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        blank = track_work_alloc();
     }
     if (!work || !blank) {
         free(work);
@@ -101,7 +134,7 @@ static esp_err_t build_tracks(uint8_t *buf, const uint8_t *raw, const disk_info_
                 mfm_build_track(work, &layout, sector_data(raw, g, cyl, head), cyl, head);
                 src = work;
             }
-            memcpy(track_ptr(buf, cyl, head), src, layout.cells / 8);
+            memcpy(track_ptr(buf, stride, cyl, head), src, layout.cells / 8);
         }
     }
     free(work);
@@ -118,6 +151,7 @@ static struct {
     uint8_t *raw;               /* own copy, freed by the task */
     disk_info_t geo;
     const uint8_t *tracks;
+    uint32_t stride;
 } verify_job;
 static volatile bool verify_running;
 static volatile bool verify_abort;
@@ -132,7 +166,8 @@ static void verify_task(void *arg)
 
     for (int cyl = 0; cyl < g->cylinders && !verify_abort; cyl++) {
         for (int head = 0; head < g->heads; head++) {
-            const uint8_t *t = track_ptr((uint8_t *)verify_job.tracks, cyl, head);
+            const uint8_t *t = track_ptr((uint8_t *)verify_job.tracks, verify_job.stride,
+                                         cyl, head);
             if (mfm_verify_track(t, &layout, sector_data(verify_job.raw, g, cyl, head),
                                  cyl, head) != g->sectors) {
                 bad++;
@@ -184,7 +219,8 @@ static void verify_start(const uint8_t *raw, const disk_info_t *g)
     memcpy(copy, raw, size);
     verify_job.raw = copy;
     verify_job.geo = *g;
-    verify_job.tracks = track_buf[active_buf];
+    verify_job.tracks = active_ptr;
+    verify_job.stride = disk_track_stride;
     verify_running = true;
     /* Lowest priority, on the core that does not run the GPIO/RMT ISRs. */
     xTaskCreatePinnedToCore(verify_task, "mfm_verify", 4096, NULL, 1, NULL, 1);
@@ -565,13 +601,82 @@ static esp_err_t load_boot(uint8_t *buf, uint8_t **raw, disk_info_t *info, bool 
     return err;
 }
 
-/* Runs under the drive lock: buffer and track length change together. */
+/* Runs under the drive lock: buffer and track length change together. The
+ * new pointer before its stride (the old stride is 0 or the same). */
 static void set_active_buffer(void *arg)
 {
-    active_buf = *(int *)arg;
-    disk_tracks = track_buf[active_buf];
+    disk_tracks = prepared_ptr;
+    disk_track_stride = prepared_stride;
     disk_track_cells = prepared_cells;
     disk_tracks_kind = prepared_kind;
+    active_ptr = prepared_ptr;
+    active_hd = prepared_hd;
+}
+
+/* Runs under the drive lock: no disk, the blank track (stride 0 first). */
+static void set_blank_buffer(void *arg)
+{
+    disk_track_stride = 0;
+    disk_tracks = blank_track;
+    disk_track_cells = MFM_TRACK_CELLS;
+    disk_tracks_kind = DISK_TRACKS_MFM;
+    active_ptr = blank_track;
+    active_hd = false;
+}
+
+#define TAKE_OUT_TIMEOUT_MS 3000
+
+/*
+ * Take the current disk out (the drive has no disk) so the whole region is
+ * free: before an HD disk is built, or another disk after an HD one. Waits
+ * for a moment it may swap, as disk_activate_prepared. Written sectors are
+ * saved before (disk_switch: disk_write_flush).
+ */
+static esp_err_t take_out_current(void)
+{
+    int64_t now = esp_timer_get_time();
+    int64_t selected_from = now + DISK_SWAP_SELECTED_AFTER_MS * 1000LL;
+    int64_t deadline = now + TAKE_OUT_TIMEOUT_MS * 1000LL;
+
+    verify_stop();                      /* it reads the tracks */
+    while (drive_swap_media(set_blank_buffer, NULL, false,
+                            esp_timer_get_time() >= selected_from) == DRIVE_SWAP_REFUSED) {
+        if (esp_timer_get_time() > deadline) {
+            return ESP_ERR_TIMEOUT;
+        }
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    xSemaphoreTake(raw_lock, portMAX_DELAY);
+    uint8_t *old = active_raw;
+    active_raw = NULL;
+    active_geo = (disk_info_t) { .source = DISK_SRC_NONE };
+    dirty_mask = 0;
+    disk_media_gen++;
+    xSemaphoreGive(raw_lock);
+    free(old);
+    disk_info_t none = { .source = DISK_SRC_NONE };
+    strcpy(none.name, "(no disk)");
+    set_current(&none);
+    drive_set_hd(false);
+    /* Let a flux-encoder refill that started on the old tracks finish. */
+    vTaskDelay(pdMS_TO_TICKS(20));
+    printf("Disk: current disk taken out (HD needs the whole track region)\n");
+    return ESP_OK;
+}
+
+/* Where the next disk goes; takes the current one out when HD is involved. */
+static esp_err_t make_room(bool hd)
+{
+    if (hd || active_hd) {
+        esp_err_t err = take_out_current();
+        if (err != ESP_OK) {
+            return err;
+        }
+    }
+    prepared_hd = hd;
+    prepared_ptr = hd ? region : inactive_dd();
+    prepared_stride = hd ? MFM_HD_BYTES : MFM_DD_BYTES;
+    return ESP_OK;
 }
 
 esp_err_t disk_image_init(void)
@@ -580,31 +685,36 @@ esp_err_t disk_image_init(void)
     disk_copy_init();
     printf("PSRAM free: %u KiB before the track buffers\n",
            (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
-    for (int i = 0; i < 2; i++) {
-        track_buf[i] = heap_caps_malloc(DISK_TRACKS_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!track_buf[i]) {
-            printf("ERROR: no PSRAM for track buffer %c\n", 'A' + i);
-            return ESP_ERR_NO_MEM;
-        }
+    region = heap_caps_malloc(DISK_REGION_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    blank_track = heap_caps_malloc(MFM_MAX_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!region || !blank_track) {
+        printf("ERROR: no PSRAM for the track buffers\n");
+        return ESP_ERR_NO_MEM;
     }
-    printf("PSRAM: 2 track buffers of %u KiB, %u KiB free\n",
-           (unsigned)(DISK_TRACKS_BYTES / 1024),
+    mfm_build_blank_track(blank_track, MFM_HD_TRACK_CELLS);
+    dd_buf[0] = region;
+    dd_buf[1] = region + DISK_TRACKS_BYTES;
+    active_ptr = blank_track;
+    printf("PSRAM: track buffers %u KiB (2 DD or 1 HD), %u KiB free\n",
+           (unsigned)(DISK_REGION_BYTES / 1024),
            (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 
     uint8_t *raw = NULL;
     disk_info_t info = { .source = DISK_SRC_NONE };
     st_info_t st = { 0 };
     bool hfe = false;
-    if (load_boot(track_buf[0], &raw, &info, &hfe) == ESP_OK && raw &&
+    prepared_ptr = dd_buf[0];
+    prepared_stride = MFM_DD_BYTES;
+    prepared_hd = false;
+    if (load_boot(dd_buf[0], &raw, &info, &hfe) == ESP_OK && raw &&
         st_check_image(raw, info.size, &st) != ST_OK) {
         printf("ERROR: start-up image not supported: %s\n", st.detail);
         free(raw);
         raw = NULL;
     }
     if (hfe) {
-        int idx = 0;
-        set_active_buffer(&idx);
-        drive_swap_media(set_active_buffer, &idx, true, false);    /* not armed yet: always done */
+        set_active_buffer(NULL);
+        drive_swap_media(set_active_buffer, NULL, true, false);    /* not armed yet: always done */
         active_geo = info;
         disk_media_gen++;
         set_current(&info);
@@ -618,11 +728,18 @@ esp_err_t disk_image_init(void)
     info.cylinders = raw ? st.cylinders : 0;
     info.heads = raw ? st.heads : 0;
     info.sectors = raw ? st.sectors : 0;
+    bool hd = raw && MFM_IS_HD(info.sectors);
+    if (hd) {
+        prepared_ptr = region;
+        prepared_stride = MFM_HD_BYTES;
+        prepared_hd = true;
+        info.keep_sectors = false;      /* HD: read-only for now */
+    }
 
     prepared_kind = DISK_TRACKS_MFM;
     printf("Generating MFM tracks...\n");
     int64_t t0 = esp_timer_get_time();
-    esp_err_t err = build_tracks(track_buf[0], raw, &info, &prepared_cells);
+    esp_err_t err = build_tracks(prepared_ptr, prepared_stride, raw, &info, &prepared_cells);
     if (err != ESP_OK) {
         free(raw);
         return err;
@@ -630,9 +747,9 @@ esp_err_t disk_image_init(void)
     printf("MFM tracks: %d generated in %lld ms\n", DISK_MAX_CYLS * DISK_MAX_HEADS,
            (esp_timer_get_time() - t0) / 1000);
 
-    int idx = 0;
-    set_active_buffer(&idx);
-    drive_swap_media(set_active_buffer, &idx, raw != NULL, false);    /* not armed yet: always done */
+    set_active_buffer(NULL);
+    drive_swap_media(set_active_buffer, NULL, raw != NULL, false);    /* not armed yet: always done */
+    drive_set_hd(hd);
     active_geo = info;
     disk_media_gen++;
     set_current(&info);
@@ -652,10 +769,11 @@ esp_err_t disk_prepare(const uint8_t *raw, const disk_info_t *info)
 {
     /* Writable disks: keep a copy of the sectors, so the disk can be
      * written. */
+    bool hd = raw && MFM_IS_HD(info->sectors);
     xSemaphoreTake(raw_lock, portMAX_DELAY);
     free(prepared_raw);
     prepared_raw = NULL;
-    if (raw && info->keep_sectors) {
+    if (raw && info->keep_sectors && !hd) {         /* HD: read-only for now */
         prepared_raw = heap_caps_malloc(info->size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (prepared_raw) {
             memcpy(prepared_raw, raw, info->size);
@@ -666,8 +784,12 @@ esp_err_t disk_prepare(const uint8_t *raw, const disk_info_t *info)
     xSemaphoreGive(raw_lock);
     /* The verifier may be reading the buffer that is about to be reused. */
     verify_stop();
+    esp_err_t err = make_room(hd);
+    if (err != ESP_OK) {
+        return err;
+    }
     prepared_kind = DISK_TRACKS_MFM;
-    return build_tracks(track_buf[active_buf ^ 1], raw, info, &prepared_cells);
+    return build_tracks(prepared_ptr, prepared_stride, raw, info, &prepared_cells);
 }
 
 esp_err_t disk_prepare_hfe(disk_info_t *info)
@@ -677,7 +799,75 @@ esp_err_t disk_prepare_hfe(disk_info_t *info)
     prepared_raw = NULL;
     xSemaphoreGive(raw_lock);
     verify_stop();
-    return build_hfe_from(track_buf[active_buf ^ 1], info, false);
+    esp_err_t err = make_room(false);
+    if (err != ESP_OK) {
+        return err;
+    }
+    return build_hfe_from(prepared_ptr, info, false);
+}
+
+esp_err_t disk_prepare_hd_sd(disk_info_t *info)
+{
+    uint32_t track_bytes = (uint32_t)info->sectors * MFM_SECTOR_SIZE;
+    mfm_layout_t layout = mfm_layout(info->sectors);
+
+    if (!MFM_IS_HD(info->sectors) || info->heads != 2 || info->cylinders > DISK_MAX_CYLS ||
+        (uint32_t)info->cylinders * info->heads * track_bytes != info->size) {
+        return ESP_FAIL;
+    }
+    xSemaphoreTake(raw_lock, portMAX_DELAY);
+    free(prepared_raw);                 /* HD: read-only for now, no sectors kept */
+    prepared_raw = NULL;
+    xSemaphoreGive(raw_lock);
+    verify_stop();
+    uint8_t *sec = heap_caps_malloc(track_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!sec) {
+        return ESP_ERR_NO_MEM;
+    }
+    esp_err_t err = make_room(true);
+    if (err != ESP_OK) {
+        free(sec);
+        return err;
+    }
+    int64_t t0 = esp_timer_get_time();
+    sd_reader_t *rd = NULL;
+    uint32_t n = 0, crc = 0;
+    sd_result_t r = sd_card_reader_open(info->sd_path, ST_MAX_SIZE, &rd, &n);
+    if (r != SD_OK || n != info->size) {
+        err = r == SD_NO_CARD || r == SD_IO ? ESP_ERR_NOT_FOUND : ESP_FAIL;
+    }
+    for (int cyl = 0; cyl < DISK_MAX_CYLS && err == ESP_OK; cyl++) {
+        for (int head = 0; head < DISK_MAX_HEADS && err == ESP_OK; head++) {
+            uint8_t *dst = track_ptr(prepared_ptr, prepared_stride, cyl, head);
+            if (cyl >= info->cylinders) {
+                mfm_build_blank_track(dst, layout.cells);
+                continue;
+            }
+            for (uint32_t have = 0, got = 0; have < track_bytes && err == ESP_OK; have += got) {
+                if (sd_card_reader_read(rd, sec + have, track_bytes - have, &got) != SD_OK ||
+                    got == 0) {
+                    err = ESP_ERR_NOT_FOUND;        /* card taken out */
+                }
+            }
+            if (err == ESP_OK) {
+                crc = esp_rom_crc32_le(crc, sec, track_bytes);
+                mfm_build_track(dst, &layout, sec, cyl, head);
+            }
+        }
+    }
+    sd_card_reader_close(rd);
+    free(sec);
+    if (err != ESP_OK) {
+        printf("ERROR: HD %s: %s - the drive has no disk now\n", info->sd_path, esp_err_to_name(err));
+        return err;
+    }
+    info->crc32 = info->file_crc = crc;
+    info->keep_sectors = false;
+    prepared_kind = DISK_TRACKS_MFM;
+    prepared_cells = layout.cells;
+    printf("HD tracks: %d/%d/%d read from the SD card and encoded in %lld ms\n", info->cylinders,
+           info->heads, info->sectors, (esp_timer_get_time() - t0) / 1000);
+    return ESP_OK;
 }
 
 void disk_verify_active(const uint8_t *raw, const disk_info_t *info)
@@ -689,13 +879,13 @@ void disk_verify_active(const uint8_t *raw, const disk_info_t *info)
 
 esp_err_t disk_activate_prepared(const disk_info_t *info, uint32_t timeout_ms)
 {
-    int idx = active_buf ^ 1;
+    bool hd = prepared_hd;
     int64_t now = esp_timer_get_time();
     int64_t selected_from = now + DISK_SWAP_SELECTED_AFTER_MS * 1000LL;
     int64_t deadline = now + timeout_ms * 1000LL;
     drive_swap_t how;
 
-    while ((how = drive_swap_media(set_active_buffer, &idx, true,
+    while ((how = drive_swap_media(set_active_buffer, NULL, true,
                                    esp_timer_get_time() >= selected_from)) == DRIVE_SWAP_REFUSED) {
         if (esp_timer_get_time() > deadline) {
             return ESP_ERR_TIMEOUT;
@@ -712,6 +902,7 @@ esp_err_t disk_activate_prepared(const disk_info_t *info, uint32_t timeout_ms)
     disk_media_gen++;
     xSemaphoreGive(raw_lock);
     free(old);
+    drive_set_hd(hd);
     set_current(info);
     /* ST <-> HFE: the flux stream follows (restarts in the other mode). */
     flux_stream_set_mode(info->hfe ? FLUX_MODE_HFE : FLUX_MODE_ST);
@@ -720,7 +911,7 @@ esp_err_t disk_activate_prepared(const disk_info_t *info, uint32_t timeout_ms)
     vTaskDelay(pdMS_TO_TICKS(20));
     printf("Active disk: %s (%s%s)%s\n", info->name,
            info->source == DISK_SRC_PSRAM ? "PSRAM" : info->sd_copy ? "flash copy" : "SD card",
-           info->hfe ? ", HFE" : "",
+           info->hfe ? ", HFE" : hd ? ", HD, read-only" : "",
            how == DRIVE_SWAP_SELECTED ? " - changed while the drive was selected" : "");
     return ESP_OK;
 }
@@ -738,7 +929,7 @@ esp_err_t disk_write_sector(uint32_t gen, int cyl, int head, int sector, const u
     esp_err_t err = ESP_OK;
 
     if (!work) {
-        work = heap_caps_malloc(MFM_MAX_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        work = heap_caps_malloc(MFM_DD_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (!work) {
             return ESP_ERR_NO_MEM;
         }
@@ -761,8 +952,12 @@ esp_err_t disk_write_sector(uint32_t gen, int cyl, int head, int sector, const u
         /* The same encoder as for reading: the track now carries the new
          * sector. Only that sector's bytes differ from what is playing. */
         mfm_layout_t layout = mfm_layout(g->sectors);
-        mfm_build_track(work, &layout, sector_data(active_raw, g, cyl, head), cyl, head);
-        memcpy(track_ptr(track_buf[active_buf], cyl, head), work, layout.cells / 8);
+        if (layout.cells / 8 > MFM_DD_BYTES || active_hd) {
+            err = ESP_ERR_INVALID_STATE;    /* HD: read-only for now */
+        } else {
+            mfm_build_track(work, &layout, sector_data(active_raw, g, cyl, head), cyl, head);
+            memcpy(track_ptr(active_ptr, disk_track_stride, cyl, head), work, layout.cells / 8);
+        }
     }
     xSemaphoreGive(raw_lock);
     return err;

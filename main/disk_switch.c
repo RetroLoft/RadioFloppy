@@ -192,12 +192,22 @@ static esp_err_t activate_locked(const uint8_t *raw, disk_info_t *info, switch_e
                     "saved; the disk was not changed%s", "");
     }
     int64_t t0 = esp_timer_get_time();
-    esp_err_t err = info->hfe ? disk_prepare_hfe(info) : disk_prepare(raw, info);
+    /* HD from the card: streamed into the tracks (raw NULL, see sd_locked). */
+    bool hd_stream = !raw && !info->hfe && info->source == DISK_SRC_SD && MFM_IS_HD(info->sectors);
+    esp_err_t err = info->hfe ? disk_prepare_hfe(info)
+                  : hd_stream ? disk_prepare_hd_sd(info) : disk_prepare(raw, info);
     if (err == ESP_ERR_NO_MEM) {
         return fail(e, "INSUFFICIENT_MEMORY", "no memory to prepare the tracks%s", "");
     }
     if (err == ESP_ERR_NOT_FOUND) {
         return fail(e, "SD_NOT_PRESENT", "the SD card cannot be read%s", "");
+    }
+    if (err == ESP_ERR_TIMEOUT) {       /* HD: the current disk could not be taken out */
+        disk_write_refresh();
+        e->code = "DRIVE_BUSY";
+        snprintf(e->msg, sizeof(e->msg), "the computer kept writing to the drive; "
+                 "disk not changed");
+        return ESP_ERR_TIMEOUT;
     }
     if (err != ESP_OK) {
         return fail(e, "INVALID_IMAGE", "the image is not usable (see the device log)%s", "");
@@ -250,6 +260,18 @@ static esp_err_t sd_locked(const char *path, switch_error_t *e)
     }
     if (!is_st_name(path)) {
         return fail(e, "UNSUPPORTED_FORMAT", "only .ST and .HFE images can be inserted%s", "");
+    }
+    /* HD: never whole in memory (1.44 MB in one piece is often not free
+     * next to the other buffers); the geometry follows from the size. */
+    bool dir = false;
+    if (sd_card_stat(path, &dir, &size) == SD_OK && !dir &&
+        st_check_size(size, &st) == ST_OK && MFM_IS_HD(st.sectors)) {
+        info.size = size;
+        info.cylinders = st.cylinders;
+        info.heads = st.heads;
+        info.sectors = st.sectors;
+        sd_card_get_read_only(path, &info.read_only);
+        return activate_locked(NULL, &info, e);
     }
     int64_t t0 = esp_timer_get_time();
     sd_result_t r = sd_card_load(path, ST_MAX_SIZE, &raw, &size);

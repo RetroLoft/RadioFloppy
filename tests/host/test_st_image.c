@@ -49,7 +49,14 @@ int main(void)
     CHECK(st_check_size(839680, &info) == ST_OK && info.cylinders == 82);   /* 82/2/10 */
     CHECK(st_check_size(901120, &info) == ST_OK && info.sectors == 11);      /* 80/2/11 */
     CHECK(st_check_size(946176, &info) == ST_OK && info.cylinders == 84 && info.sectors == 11);
-    CHECK(st_check_size(1474560, &info) == ST_UNSUPPORTED);     /* HD 80/2/18 */
+    CHECK(st_check_size(1474560, &info) == ST_OK && info.cylinders == 80 && info.heads == 2 &&
+          info.sectors == 18);                                  /* HD 80/2/18 */
+    CHECK(st_check_size(1548288, &info) == ST_OK && info.cylinders == 84 && info.sectors == 18);
+    CHECK(st_check_size(1658880, &info) == ST_TOO_LARGE);      /* HD 80/2/20 */
+    for (int c = 79; c <= 84; c++) {                            /* HD: one geometry each */
+        CHECK(st_check_size((uint32_t)c * 36 * 512, &info) == ST_OK && info.cylinders == c &&
+              info.sectors == 18 && info.heads == 2);
+    }
     CHECK(st_check_size(1572864, &info) != ST_OK && st_check_size(1572864, &info) != ST_TOO_LARGE);
     CHECK(st_check_size(1572865, &info) == ST_TOO_LARGE);
     CHECK(st_check_size(645120, &info) == ST_UNSUPPORTED);      /* 70/2/9 */

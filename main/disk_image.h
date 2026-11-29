@@ -2,10 +2,13 @@
  * The active floppy: MFM tracks in PSRAM, where they came from, and safe
  * switching to another image.
  *
- * Two track buffers (A/B, 2 MB each) live in PSRAM. A new image is always
- * encoded and verified into the inactive buffer; only then is the active
- * pointer swapped, under the drive lock and never while the computer writes
- * to the disk (drive_swap_media). The flux stream reads the tracks through
+ * One track region in PSRAM holds two DD track buffers (A/B, 2.1 MB each)
+ * or one HD buffer (4.2 MB). A new DD image is encoded into the inactive
+ * buffer; only then is the active pointer swapped, under the drive lock and
+ * never while the computer writes to the disk (drive_swap_media). When the
+ * new disk or the current one is HD there is no spare buffer: the current
+ * disk is taken out first (the drive has no disk while the new one is
+ * built, about a second). The flux stream reads the tracks through
  * disk_track_raw() and never waits for any of this.
  *
  * At start-up the disk that was active at power-off (settings last_sd) is
@@ -31,7 +34,12 @@
 
 #define DISK_MAX_CYLS       84  /* head positions 0..83 */
 #define DISK_MAX_HEADS      2   /* the drive always has two heads */
-#define DISK_TRACKS_BYTES   ((size_t)DISK_MAX_CYLS * DISK_MAX_HEADS * MFM_MAX_BYTES)
+/* One DD track buffer (also the room for packed HFE tracks), and the
+ * region of two of them, which also holds one HD disk. */
+#define DISK_TRACKS_BYTES   ((size_t)DISK_MAX_CYLS * DISK_MAX_HEADS * MFM_DD_BYTES)
+#define DISK_REGION_BYTES   (2 * DISK_TRACKS_BYTES)
+_Static_assert((size_t)DISK_MAX_CYLS * DISK_MAX_HEADS * MFM_HD_BYTES <= DISK_REGION_BYTES,
+               "an HD disk fits the track region");
 
 typedef enum {
     DISK_SRC_NONE,          /* no disk inserted */
@@ -57,21 +65,26 @@ typedef struct {
                              * (differs from crc32 while written sectors are not on it) */
 } disk_info_t;
 
-/* Active tracks, [cyl][head][MFM_MAX_BYTES]; read by the flux ISR. */
+/* Active tracks, [cyl][head][disk_track_stride]; read by the flux ISR. */
 extern uint8_t *volatile disk_tracks;
 
-/* Bitcells per track of the active disk (100000, longer for 11 sectors). */
+/* Bytes from one track to the next: MFM_DD_BYTES or MFM_HD_BYTES; 0 while
+ * there is no disk (every track is the same unformatted one). */
+extern volatile uint32_t disk_track_stride;
+
+/* Bitcells per track of the active disk (100000, longer for 11 sectors,
+ * 200000 for HD). */
 extern volatile uint32_t disk_track_cells;
 
 /* What the active track buffer holds: MFM tracks of an .ST image
- * ([cyl][head][MFM_MAX_BYTES]) or packed HFE tracks (hfe.h). */
+ * ([cyl][head][disk_track_stride]) or packed HFE tracks (hfe.h). */
 typedef enum { DISK_TRACKS_MFM, DISK_TRACKS_HFE } disk_tracks_kind_t;
 extern volatile uint8_t disk_tracks_kind;
 
 /* Raw MFM bitcells of one track of the active disk. ISR safe. */
 static inline const uint8_t *disk_track_raw(int cyl, int head)
 {
-    return disk_tracks + (size_t)(cyl * DISK_MAX_HEADS + head) * MFM_MAX_BYTES;
+    return disk_tracks + (size_t)(cyl * DISK_MAX_HEADS + head) * disk_track_stride;
 }
 
 /* External flash, buffers and the start-up disk. */
@@ -82,7 +95,10 @@ void disk_get_current(disk_info_t *info);
 
 /*
  * Encode raw (a validated .ST image with the geometry in info) into the
- * inactive track buffer. Not visible to the Atari yet.
+ * inactive track buffer. Not visible to the Atari yet, except when the new
+ * disk or the current one is HD: then the current disk is taken out first
+ * (ESP_ERR_TIMEOUT: the computer kept writing, nothing changed). An HD disk
+ * is read-only for now (its sectors are not kept).
  */
 esp_err_t disk_prepare(const uint8_t *raw, const disk_info_t *info);
 
@@ -90,9 +106,20 @@ esp_err_t disk_prepare(const uint8_t *raw, const disk_info_t *info);
  * The same for the HFE file info->sd_path on the SD card: read straight
  * into the inactive buffer as packed tracks, never whole in memory. Fills
  * in size, CRC, cylinders and heads. ESP_ERR_NO_MEM, ESP_ERR_NOT_FOUND
- * (no card), ESP_FAIL (not a usable HFE).
+ * (no card), ESP_FAIL (not a usable HFE), ESP_ERR_TIMEOUT (an HD disk is
+ * active and could not be taken out, as above).
  */
 esp_err_t disk_prepare_hfe(disk_info_t *info);
+
+/*
+ * An HD .ST file on the SD card (info: sd_path, size, geometry): the
+ * current disk is taken out, then the file is read track by track and
+ * encoded straight into the track region, so no 1.44 MB buffer is needed.
+ * Fills in the CRC. ESP_ERR_TIMEOUT (current disk not taken out, nothing
+ * changed), ESP_ERR_NOT_FOUND (card not readable), ESP_ERR_NO_MEM,
+ * ESP_FAIL; after the take-out an error leaves the drive without a disk.
+ */
+esp_err_t disk_prepare_hd_sd(disk_info_t *info);
 
 /* After a switch: decode the active tracks again in the background and
  * compare with raw (copied; result only in the log). */

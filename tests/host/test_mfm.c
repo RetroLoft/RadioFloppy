@@ -1,6 +1,7 @@
 /*
  * Host tests for the MFM track generator (main/mfm_track.c) and the flux
- * timing used by main/flux_stream.c, for 9, 10 and 11 sectors per track.
+ * timing used by main/flux_stream.c, for 9, 10 and 11 sectors per track (DD)
+ * and 18 (HD).
  *   tests/host/run.sh
  */
 #include <stdio.h>
@@ -85,7 +86,11 @@ int main(void)
     CHECK(mfm_layout(10).cells == MFM_TRACK_CELLS && mfm_layout(10).gap3 == 30);
     CHECK(mfm_layout(11).cells == 102848 && mfm_layout(11).gap3 == 3 &&
           mfm_layout(11).interleave == 2);
-    CHECK(mfm_layout(11).cells <= MFM_MAX_CELLS);
+    CHECK(mfm_layout(11).cells <= MFM_DD_MAX_CELLS);
+    CHECK(mfm_layout(18).cells == MFM_HD_TRACK_CELLS && mfm_layout(18).gap3 == 84 &&
+          mfm_layout(18).interleave == 1);
+    CHECK(mfm_layout(18).cells / 8 <= MFM_HD_BYTES && mfm_layout(11).cells / 8 <= MFM_DD_BYTES);
+    CHECK(!MFM_IS_HD(11) && MFM_IS_HD(18));
 
     printf("tracks\n");
     uint8_t *d = load("../../images/RETROLOFT_TEST_720K.ST", 737280);
@@ -102,7 +107,7 @@ int main(void)
         check_image("Nebulus", d, 82, 1, 10);
         free(d);
     }
-    size_t n = 84 * 2 * 11 * 512;
+    size_t n = 84 * 2 * 18 * 512;
     d = malloc(n);
     srand(7);
     for (size_t i = 0; i < n; i++) {
@@ -111,6 +116,7 @@ int main(void)
     check_image("random", d, 84, 2, 9);
     check_image("random", d, 84, 2, 10);
     check_image("random", d, 84, 2, 11);
+    check_image("random HD", d, 84, 2, 18);
     free(d);
 
     printf("\n%s\n", failures ? "TESTS FAILED" : "ALL TESTS PASSED");
