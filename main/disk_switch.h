@@ -30,11 +30,11 @@ void disk_switch_set_enabled(bool on);
 /* Make raw (a validated .ST image in PSRAM, geometry in info) the active disk. */
 esp_err_t disk_switch_raw(const uint8_t *raw, const disk_info_t *info, switch_error_t *e);
 
-/* The same for a temporary upload: on success raw is kept (owned here) as
- * the PSRAM disk, the previous one is freed. */
+/* The same for a temporary upload: on success raw is owned (and freed)
+ * here; its tracks are all the drive needs. */
 esp_err_t disk_switch_psram_upload(uint8_t *raw, const disk_info_t *info, switch_error_t *e);
 
-/* Info of the kept PSRAM disk; false if there is none. */
+/* Info of the PSRAM disk while it is the active disk; false otherwise. */
 bool disk_switch_psram_info(disk_info_t *info);
 
 /*

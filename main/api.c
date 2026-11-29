@@ -401,7 +401,7 @@ static void process_upload(uint8_t **rawp)
         fail_upload(e.code, "%s", e.msg);
         return;
     }
-    *rawp = NULL;                   /* now owned by disk_switch as the PSRAM disk */
+    *rawp = NULL;                   /* owned (and freed) by disk_switch now */
     up.activated = true;
     up.state = UP_DONE;
     up.touched_us = esp_timer_get_time();
@@ -924,6 +924,7 @@ static esp_err_t get_status(httpd_req_t *req)
         cJSON_AddNumberToObject(p, "sectors", pi.sectors);
     }
     cJSON_AddNumberToObject(root, "psram_free", heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    cJSON_AddNumberToObject(root, "psram_largest", heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
     cJSON_AddBoolToObject(root, "auth_required", CONFIG_RADIOFLOPPY_API_TOKEN[0] != 0);
 
     xSemaphoreTake(api_lock, portMAX_DELAY);

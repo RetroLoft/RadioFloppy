@@ -40,7 +40,7 @@
 #define SD_HFE_MAX          (8u * 1024u * 1024u)
 
 static SemaphoreHandle_t lock;
-static uint8_t *psram_raw;          /* the kept PSRAM image */
+static bool psram_active;           /* the active disk is a PSRAM upload (psram_info) */
 static disk_info_t psram_info;
 static char browse_dir[SD_REL_MAX + 1];     /* the buttons' folder */
 static bool enabled = true;         /* false: unsupported machine profile */
@@ -217,6 +217,7 @@ static esp_err_t activate_locked(const uint8_t *raw, disk_info_t *info, switch_e
     disk_verify_active(raw, info);      /* background, log only */
     disk_write_refresh();               /* write protection for the new disk */
     remember(info);
+    psram_active = false;               /* set again by disk_switch_psram_upload */
     return ESP_OK;
 }
 
@@ -310,8 +311,10 @@ esp_err_t disk_switch_psram_upload(uint8_t *raw, const disk_info_t *info, switch
     xSemaphoreTake(lock, portMAX_DELAY);
     esp_err_t err = activate_locked(raw, &copy, e);
     if (err == ESP_OK) {
-        free(psram_raw);            /* the previous PSRAM image */
-        psram_raw = raw;
+        /* Not kept: the tracks are built, and up to 1.44 MB of PSRAM in
+         * between other buffers would leave no room for an HD image. */
+        free(raw);
+        psram_active = true;
         psram_info = *info;
     }
     xSemaphoreGive(lock);
@@ -321,7 +324,7 @@ esp_err_t disk_switch_psram_upload(uint8_t *raw, const disk_info_t *info, switch
 bool disk_switch_psram_info(disk_info_t *info)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
-    bool have = psram_raw != NULL;
+    bool have = psram_active;
     if (have) {
         *info = psram_info;
     }

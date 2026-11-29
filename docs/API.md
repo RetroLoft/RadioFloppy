@@ -248,6 +248,7 @@ Overall state of the device.
                "sd_copy": false, "image_changed_since": false,
                "name": "Crystal Castles", "size": 368640, "crc32": "42ce7eed", "sides": 1 },
   "psram_free": 3928064,
+  "psram_largest": 3801088,
   "auth_required": false,
   "psram_image": { "name": "Retroloft test", "size": 737280, "crc32": "c413f8cc", "sides": 2 },
   "upload": { "upload_id": "25", "state": "done", "...": "..." }
@@ -267,8 +268,9 @@ Overall state of the device.
 | `drive.input_levels`        | Debug: raw level of every Shugart input (`ds0`, `ds1`, `motor`, `dir`, `step`, `wdata`, `wgate`, `side`); 0 = pulled low = active. A switched-off Atari pulls all of them low: then the drive is not armed |
 | `current`                   | Same object as [`GET /current`](#get-apiv1current)                |
 | `psram_free`                | Free PSRAM in bytes                                               |
+| `psram_largest`             | Largest free PSRAM block in bytes (an image needs one piece)      |
 | `auth_required`             | A token is configured: changing calls need it                     |
-| `psram_image`               | The kept temporary PSRAM image, if any                            |
+| `psram_image`               | The temporary PSRAM image, while it is the active disk            |
 | `upload`                    | The latest upload, if any (same object as [`GET /uploads/{id}`](#get-apiv1uploadsid)) |
 
 ---
