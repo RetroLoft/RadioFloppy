@@ -302,7 +302,10 @@ notes plus *Install* under Settings; the device downloads the asset
   they are in the binary) and must never be published.
 - Tested: the check reaches GitHub ("no firmware release published yet"),
   the daily limit holds across a restart, the page with a faked update.
-  Not tested yet: a real release (download and install from GitHub).
+  Release v1.0.1 (first one, built by the workflow in 2.5 min, checked
+  free of credentials): the v1.2 board on 1.0.0 found it with *Check now*,
+  downloaded and installed it from the web page in 22 s, restarted on
+  1.0.1 (ota_1, confirmed, "up to date"); API and UI tests pass on it.
 
 Next steps the user wants: update from the SD card.
 

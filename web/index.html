@@ -1294,8 +1294,9 @@ function renderUpdate(u) {
   $("fwnew").classList.toggle("hidden", !avail);
   if (avail) {
     const l = u.latest;
-    $("upd-title").textContent = "RadioFloppy " + l.version + (l.name && l.name !== "v" + l.version &&
-      l.name !== l.version ? " — " + l.name : "") + (l.published ? " (" + l.published.slice(0, 10) + ")" : "");
+    const plain = ["", l.version, "v" + l.version, "RadioFloppy " + l.version];
+    $("upd-title").textContent = "RadioFloppy " + l.version + (plain.includes(l.name || "") ? "" : " — " + l.name) +
+      (l.published ? " (" + l.published.slice(0, 10) + ")" : "");
     $("upd-link").href = l.url || "https://github.com/RetroLoft/RadioFloppy/releases";
     $("upd-notes").textContent = l.notes || "No release notes.";
     $("upd-notes").classList.toggle("hidden", false);
