@@ -360,8 +360,16 @@ sd_result_t sd_card_set_read_only(const char *rel, bool ro)
     return r;
 }
 
-sd_result_t sd_card_update(const char *rel, const uint8_t *data, uint32_t size, uint32_t mask,
-                           uint32_t region)
+void sd_card_regions(const uint8_t *data, uint32_t size, uint32_t region,
+                     const uint8_t *blocks[SD_MAX_REGIONS])
+{
+    for (uint32_t i = 0; i < SD_MAX_REGIONS; i++) {
+        blocks[i] = i * region < size ? data + i * region : NULL;
+    }
+}
+
+sd_result_t sd_card_update(const char *rel, const uint8_t *const *blocks, uint32_t size,
+                           uint32_t mask, uint32_t region)
 {
     char path[PATH_MAX_LEN];
     sd_result_t r = begin(rel, path);
@@ -373,7 +381,7 @@ sd_result_t sd_card_update(const char *rel, const uint8_t *data, uint32_t size, 
     FILE *f = NULL;
     if (!rel[0] || !is_file(path, &n)) {
         r = SD_NOT_FOUND;
-    } else if (n != size) {
+    } else if (n != size || (uint64_t)region * SD_MAX_REGIONS < size) {
         r = SD_INVALID;
     } else if (is_read_only(path)) {
         r = SD_READ_ONLY;
@@ -381,13 +389,13 @@ sd_result_t sd_card_update(const char *rel, const uint8_t *data, uint32_t size, 
         r = SD_IO;
     } else {
         setvbuf(f, NULL, _IONBF, 0);
-        for (uint32_t i = 0; i < 32 && r == SD_OK; i++) {
+        for (uint32_t i = 0; i < SD_MAX_REGIONS && r == SD_OK; i++) {
             uint32_t off = i * region;
             if (!(mask & (1u << i)) || off >= size) {
                 continue;
             }
             uint32_t len = size - off < region ? size - off : region;
-            if (fseek(f, off, SEEK_SET) != 0 || fwrite(data + off, 1, len, f) != len) {
+            if (fseek(f, off, SEEK_SET) != 0 || fwrite(blocks[i], 1, len, f) != len) {
                 r = SD_IO;
             }
         }
@@ -402,8 +410,8 @@ sd_result_t sd_card_update(const char *rel, const uint8_t *data, uint32_t size, 
     return r;
 }
 
-sd_result_t sd_card_save_changes(const char *rel, const uint8_t *data, uint32_t size,
-                                 uint32_t crc, char *out, size_t out_size)
+sd_result_t sd_card_save_changes(const char *rel, const uint8_t *const *blocks, uint32_t size,
+                                 uint32_t region, uint32_t crc, char *out, size_t out_size)
 {
     char folder[SD_REL_MAX + 1], name[SD_NAME_MAX + 1];
     const char *slash = strrchr(rel, '/');
@@ -431,7 +439,11 @@ sd_result_t sd_card_save_changes(const char *rel, const uint8_t *data, uint32_t 
         sd_writer_t *w;
         r = sd_card_writer_open(folder, name, false, &w);
         if (r == SD_OK) {
-            r = sd_card_writer_write(w, data, size);
+            for (uint32_t off = 0, i = 0; off < size && r == SD_OK; off += region, i++) {
+                r = i < SD_MAX_REGIONS ? sd_card_writer_write(w, blocks[i],
+                                                              size - off < region ? size - off : region)
+                                       : SD_INVALID;
+            }
             if (r == SD_OK) {
                 r = sd_card_writer_commit(w, crc);
             } else {

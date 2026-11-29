@@ -177,8 +177,18 @@ Read-only for now (writing needs the write decoder at 1 us cells).
   with an HD disk while selected, `low`), not saved: for PC and Amiga
   later.
 
-Next: HD writing (decoder at 1 us cells, keep the 1.44 MB of sectors:
-PSRAM budget), a blank HD disk in the web page, HFE at 500 kbit/s.
+HD writing (2026-11-30, tested on the Falcon: delete, copy a game,
+re-insert): decoder with 1 us cells; an HD disk from the card keeps its
+1.44 MB of sectors (allocated after the old disk is out); saving copies
+only the changed 64 KiB blocks (copy on write, `disk_snapshot`); the
+track rebuild buffer is in PSRAM. **After every disk change both RMT
+channels restart together** (`flux_stream_resync`): without it the
+played data sat a few ms off INDEX after an insert (not visible in the
+encoder's own counters), reading mostly worked but every write was
+rejected as "position". Blank HD disk: `POST /sd/disks` `"density":
+"hd"` (PC 1.44 MB layout), web page choice 720 KB / 1.44 MB.
+Next: HFE at 500 kbit/s. The flux monitor does not start any more (no
+internal RAM) and does not fit HD tracks (MON_MAX_FLUX).
 
 Firmware still to write (the `machine` setting exists, only Atari is
 supported):

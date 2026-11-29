@@ -20,7 +20,7 @@ Framework: ESP-IDF v5.5.5 (C).
 pull-up van 4,7–10 kΩ naar +3V3 (bijv. J3 pin 3, displayconnector), anders komt de lijn na het
 vrijgeven van de uitgang niet betrouwbaar HIGH en wordt er niets gemeld.
 
-**Webinterface:** `http://<ip>/` — Current Floppy, tijdelijk laden (PSRAM), *New disk* en het SD-kaartblok (mappen, uploaden, inserten, verwijderen) vanuit de browser
+**Webinterface:** `http://radiofloppy.local/` of `http://<ip>/` (de naam volgt de host name uit Settings) — Current Floppy, tijdelijk laden (PSRAM), *New disk* en het SD-kaartblok (mappen, uploaden, inserten, verwijderen) vanuit de browser
 (`web/index.html`, in de firmware ingebouwd); tandwiel rechtsboven = instellingen (hostnaam,
 firmware). **Knoppen:** links = vorige disk, rechts = volgende, binnen de map van de laatst gekozen disk (geen rondgang); beide 3 s = hostnaam en IP op het
 display; beide 10 s = WiFi-setupmodus.

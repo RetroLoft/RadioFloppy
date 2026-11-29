@@ -77,15 +77,21 @@ sd_result_t sd_card_stat(const char *rel, bool *is_dir, uint32_t *size);
 sd_result_t sd_card_get_read_only(const char *rel, bool *ro);
 sd_result_t sd_card_set_read_only(const char *rel, bool ro);
 
+/* The new contents of a file in regions: blocks[i] holds the bytes at
+ * i * region (region bytes, the last one up to the size). */
+#define SD_MAX_REGIONS  32
+
 /*
  * Write changed parts of file rel in place (same size, no new clusters):
- * for every bit i in mask, region i (region bytes at i * region, as far
- * as the file goes) from data, which holds the whole new file of size
- * bytes. SD_INVALID: another size; SD_READ_ONLY. Flushed to the card
- * before it returns.
+ * for every bit i in mask, region i from blocks[i]. SD_INVALID: another
+ * size; SD_READ_ONLY. Flushed to the card before it returns.
  */
-sd_result_t sd_card_update(const char *rel, const uint8_t *data, uint32_t size, uint32_t mask,
-                           uint32_t region);
+sd_result_t sd_card_update(const char *rel, const uint8_t *const *blocks, uint32_t size,
+                           uint32_t mask, uint32_t region);
+
+/* blocks[] for a contiguous buffer. */
+void sd_card_regions(const uint8_t *data, uint32_t size, uint32_t region,
+                     const uint8_t *blocks[SD_MAX_REGIONS]);
 
 /*
  * Store data (a disk image of size bytes, CRC-32 crc) as a new file next
@@ -93,8 +99,8 @@ sd_result_t sd_card_update(const char *rel, const uint8_t *data, uint32_t size, 
  * For written sectors whose own file was replaced or deleted meanwhile.
  * out: the new file's path (below the root directory).
  */
-sd_result_t sd_card_save_changes(const char *rel, const uint8_t *data, uint32_t size,
-                                 uint32_t crc, char *out, size_t out_size);
+sd_result_t sd_card_save_changes(const char *rel, const uint8_t *const *blocks, uint32_t size,
+                                 uint32_t region, uint32_t crc, char *out, size_t out_size);
 
 /* CRC-32 and size of file rel (read in pieces, the card free in between). */
 sd_result_t sd_card_file_crc(const char *rel, uint32_t *crc, uint32_t *size);

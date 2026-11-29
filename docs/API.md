@@ -513,20 +513,28 @@ disk. Response `200 {"path": ..., "read_only": true}`. Errors:
 read-only while the Atari's changes are not saved yet; retry in a few
 seconds). Listings show `"read_only"` for every file.
 
-`POST /api/v1/sd/disks` `{"path": "L", "name": "Save games"}` — creates
-a new, empty, formatted disk as a file in folder `path` (default `""`).
-`.st` is added to `name` unless it ends with it. The disk follows the
-**configured** computer (`machine` in the settings). **Atari 16-bit**
-(the only one for now): 720 KiB = 737 280 bytes, 80 tracks × 2 sides ×
-9 sectors × 512 bytes, formatted as TOS does it (boot sector with BPB, not
-executable, random serial number; two empty FATs; empty root directory
-for 112 entries; 711 free clusters of 1 KiB). It is written like an
-upload (temporary file, read back, then renamed) and not inserted (the
-web page inserts it right after).
-Response `201 {"path": "L/Save games.st", "size": 737280}`. Errors:
-`422 INVALID_NAME`, `400 INVALID_PATH`, `404 FOLDER_NOT_FOUND`,
-`409 FILE_EXISTS`, `409 MACHINE_NOT_SUPPORTED`, `503 SD_NOT_PRESENT`,
-`500 SD_ERROR`, `507 INSUFFICIENT_MEMORY`.
+`POST /api/v1/sd/disks` `{"path": "L", "name": "Save games", "density": "dd"}`
+— creates a new, empty, formatted disk as a file in folder `path`
+(default `""`). `.st` is added to `name` unless it ends with it. The disk
+follows the **configured** computer (`machine` in the settings). **Atari
+16-bit** (the only one for now), `density`:
+
+- `"dd"` (default): 720 KiB = 737 280 bytes, 80 tracks × 2 sides × 9
+  sectors × 512 bytes, formatted as TOS does it (boot sector with BPB,
+  not executable, random serial number; two empty FATs; empty root
+  directory for 112 entries; 711 free clusters of 1 KiB).
+- `"hd"`: 1.44 MB = 1 474 560 bytes, 80 × 2 × 18, the PC 1.44 MB layout
+  (FATs of 9 sectors, 224 root entries, 2847 clusters of 512 bytes, media
+  F0, boot signature 55 AA, not executable): for the Falcon (or another
+  HD drive); a PC reads it too. Played at 500 kbit/s, writable like a DD
+  disk.
+
+It is written like an upload (temporary file, read back, then renamed)
+and not inserted (the web page inserts it right after).
+Response `201 {"path": "L/Save games.st", "size": 737280, "density": "dd"}`.
+Errors: `422 INVALID_NAME`, `422 INVALID_DENSITY`, `400 INVALID_PATH`,
+`404 FOLDER_NOT_FOUND`, `409 FILE_EXISTS`, `409 MACHINE_NOT_SUPPORTED`,
+`503 SD_NOT_PRESENT`, `500 SD_ERROR`, `507 INSUFFICIENT_MEMORY`.
 
 **Uploading to the SD card:** `POST /api/v1/uploads` with
 `"destination": "sd"`, then the data as usual:
@@ -587,8 +595,10 @@ Body (`Content-Type: application/json`), every field optional:
 ```
 
 - `hostname`: 1–32 letters, digits or `-`, not starting or ending with `-`
-  (else `422 INVALID_HOSTNAME`). Used for DHCP and for the name of the
-  setup network. Takes effect after a restart.
+  (else `422 INVALID_HOSTNAME`). Used for DHCP, for mDNS
+  (`http://<hostname>.local/`, default `radiofloppy.local`, with an
+  `_http._tcp` service) and for the name of the setup network. Takes
+  effect after a restart.
 - `drive_select`: `"DS1"` = drive **B:** (default, external second drive)
   or `"DS0"` = drive **A:** (only when the internal drive is disconnected);
   else `422 INVALID_DRIVE_SELECT`. Like the drive-select jumper of a real

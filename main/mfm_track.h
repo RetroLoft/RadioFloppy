@@ -104,8 +104,9 @@ typedef enum {
 /*
  * Decode what the computer wrote during one WGATE period. intervals: the
  * times between successive flux transitions (write pulses) in ticks of
- * tick_ns; nominal bitcell 2 us. On MFM_WR_OK *mark is 0xFB (data) or
- * 0xF8 (deleted data) and data[512] holds the sector.
+ * tick_ns; cell_ns the nominal bitcell (2000 DD, 1000 HD). On MFM_WR_OK
+ * *mark is 0xFB (data) or 0xF8 (deleted data) and data[512] holds the
+ * sector.
  */
-mfm_wr_result_t mfm_decode_write(const uint16_t *intervals, int n, int tick_ns,
+mfm_wr_result_t mfm_decode_write(const uint16_t *intervals, int n, int tick_ns, int cell_ns,
                                  uint8_t *mark, uint8_t data[MFM_SECTOR_SIZE]);

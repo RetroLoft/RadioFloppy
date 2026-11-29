@@ -160,11 +160,13 @@
       <div class="row">
         <input id="newname" type="text" class="grow" maxlength="52" placeholder="File name, e.g. Save games"
                aria-label="Name of the new disk" required>
+        <select id="newdens" aria-label="Disk size">
+          <option value="dd">720 KB (DD)</option>
+          <option value="hd">1.44 MB (HD)</option>
+        </select>
         <button id="newbtn" type="submit">Create</button>
       </div>
-      <p id="newinfo" class="small muted" style="margin:0">An empty, formatted Atari disk: .ST, 720 KiB
-        (80 tracks, 2 sides, 9 sectors), created in the folder that is open in the SD card block and
-        put into the drive.</p>
+      <p id="newinfo" class="small muted" style="margin:0"></p>
     </form>
   </section>
 
@@ -450,6 +452,7 @@ const ERRORS = {
   UPDATE_NOT_SUPPORTED: "This RadioFloppy cannot be updated over WiFi yet: flash this firmware once over USB.",
   NO_UPDATE: "This update is not available any more. Check again.",
   UPDATE_FAILED: "The firmware update failed. The current firmware stays.",
+  INVALID_DENSITY: "Choose 720 KB or 1.44 MB.",
   INVALID_HOSTNAME: "Invalid host name: use letters, digits and ‘-’ (not at the start or end), up to 32 characters.",
 };
 
@@ -589,9 +592,11 @@ function renderAuth() {
   $("upbtn").disabled = (S.authRequired && !S.token) || S.busy;
   const atari = S.machineConfigured === "ATARI";
   $("newbtn").disabled = (S.authRequired && !S.token) || S.busy || !atari;
-  $("newname").disabled = !atari;
+  $("newname").disabled = $("newdens").disabled = !atari;
   $("newinfo").innerHTML = atari
-    ? "An empty, formatted Atari disk: .ST, 720 KiB (80 tracks, 2 sides, 9 sectors), created in the folder that is open in the SD card block."
+    ? "An empty, formatted Atari disk (.ST), created in the folder that is open in the SD card block and put into the drive. " +
+      "<strong>720 KB</strong>: 80 tracks, 2 sides, 9 sectors, for every ST. <strong>1.44 MB</strong> (HD): 18 sectors, " +
+      "for the Falcon or another computer with an HD drive; a PC reads it too."
     : '<span style="color:var(--warn)">Creating a new disk is not available yet for ' + esc(S.machineName || "this computer") + ".</span>";
 }
 
@@ -687,10 +692,12 @@ $("newform").addEventListener("submit", async (ev) => {
   showMsg("warn", "Creating “" + esc(name) + "”…");
   let created = null;
   try {
-    const r = await api("POST", "/api/v1/sd/disks", { path: S.sdPath, name }, 30000, true);
+    const density = $("newdens").value;
+    const r = await api("POST", "/api/v1/sd/disks", { path: S.sdPath, name, density }, 30000, true);
     if (r.status === 201) {
       created = r.data.path;
-      showMsg("ok", "“" + esc(created) + "” is created on the SD card: an empty 720 KiB disk.");
+      showMsg("ok", "“" + esc(created) + "” is created on the SD card: an empty " +
+              (r.data.density === "hd" ? "1.44 MB HD" : "720 KB") + " disk.");
       $("newname").value = "";
     } else if (r.data && r.data.error && r.data.error.code === "MACHINE_NOT_SUPPORTED") {
       showMsg("err", "Creating a new disk is not available yet for this computer. " + esc(r.data.error.message) + ".");

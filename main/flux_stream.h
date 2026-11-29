@@ -39,6 +39,11 @@ uint32_t flux_revolutions(void);
  */
 typedef enum { FLUX_MODE_ST, FLUX_MODE_HFE } flux_mode_t;
 esp_err_t flux_stream_set_mode(flux_mode_t mode);
+
+/* Start both channels again together (INDEX on the track start), in the
+ * same mode: after a disk change, so the data is where writing expects it
+ * from the time since INDEX. */
+esp_err_t flux_stream_resync(void);
 flux_mode_t flux_stream_mode(void);
 
 typedef struct {
@@ -46,3 +51,4 @@ typedef struct {
     uint32_t late_max_us;
 } flux_hfe_stats_t;
 void flux_hfe_stats(flux_hfe_stats_t *st);
+

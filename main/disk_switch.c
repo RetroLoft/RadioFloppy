@@ -270,6 +270,7 @@ static esp_err_t sd_locked(const char *path, switch_error_t *e)
         info.cylinders = st.cylinders;
         info.heads = st.heads;
         info.sectors = st.sectors;
+        info.keep_sectors = true;       /* if the memory is there (disk_prepare_hd_sd) */
         sd_card_get_read_only(path, &info.read_only);
         return activate_locked(NULL, &info, e);
     }

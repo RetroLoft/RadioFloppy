@@ -954,7 +954,14 @@ static esp_err_t post_sd_disk(httpd_req_t *req)
     }
     const cJSON *jp = cJSON_GetObjectItem(body, "path");
     const cJSON *jn = cJSON_GetObjectItem(body, "name");
+    const cJSON *jd = cJSON_GetObjectItem(body, "density");
     char folder[SD_REL_MAX + 1] = "", file[SD_NAME_MAX + 1] = "";
+    bool hd = cJSON_IsString(jd) && strcmp(jd->valuestring, "hd") == 0;
+    if (jd && !(cJSON_IsString(jd) && (hd || strcmp(jd->valuestring, "dd") == 0))) {
+        cJSON_Delete(body);
+        return send_error(req, HTTP_422, "INVALID_DENSITY", "\"density\": \"dd\" (720 KiB) or "
+                          "\"hd\" (1.44 MB)");
+    }
     bool ok = (!jp || (cJSON_IsString(jp) && strlen(jp->valuestring) <= SD_REL_MAX)) &&
               cJSON_IsString(jn);
     if (ok) {
@@ -994,16 +1001,27 @@ static esp_err_t post_sd_disk(httpd_req_t *req)
     xSemaphoreTake(api_lock, portMAX_DELAY);
     esp_err_t ret;
     sd_writer_t *w = NULL;
-    uint8_t *raw = heap_caps_malloc(ST_BLANK_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    /* The system area, then the 0xE5 fill in pieces: no 1.44 MB in one go. */
+    const uint32_t size = hd ? ST_BLANK_HD_SIZE : ST_BLANK_SIZE;
+    const uint32_t sys = st_format_system_bytes(hd);
+    const uint32_t piece = 8192;
+    uint8_t *buf = heap_caps_malloc(sys > piece ? sys : piece, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     sd_result_t r;
-    if (!raw) {
+    if (!buf) {
         ret = send_error(req, HTTP_507, "INSUFFICIENT_MEMORY", "no PSRAM for the new disk");
     } else if ((r = sd_card_writer_open(folder, file, false, &w)) != SD_OK) {
         ret = sd_error(req, r, r != SD_EXISTS);
     } else {
-        st_format_blank(raw, esp_random() & 0xffffff);
-        uint32_t crc = esp_rom_crc32_le(0, raw, ST_BLANK_SIZE);
-        r = sd_card_writer_write(w, raw, ST_BLANK_SIZE);
+        st_format_system(buf, hd, esp_random() & 0xffffff);
+        uint32_t crc = esp_rom_crc32_le(0, buf, sys);
+        r = sd_card_writer_write(w, buf, sys);
+        memset(buf, 0xe5, piece);
+        for (uint32_t done = sys; done < size && r == SD_OK;) {
+            uint32_t n = size - done < piece ? size - done : piece;
+            crc = esp_rom_crc32_le(crc, buf, n);
+            r = sd_card_writer_write(w, buf, n);
+            done += n;
+        }
         if (r == SD_OK) {
             r = sd_card_writer_commit(w, crc);
         } else {
@@ -1014,14 +1032,16 @@ static esp_err_t post_sd_disk(httpd_req_t *req)
         } else {
             char rel[SD_REL_MAX + SD_NAME_MAX + 2];
             snprintf(rel, sizeof(rel), "%s%s%s", folder, folder[0] ? "/" : "", file);
-            printf("API: new disk %s created on the SD card (720 KiB .ST)\n", rel);
+            printf("API: new disk %s created on the SD card (%s .ST)\n", rel,
+                   hd ? "1.44 MB HD" : "720 KiB");
             cJSON *root = cJSON_CreateObject();
             cJSON_AddStringToObject(root, "path", rel);
-            cJSON_AddNumberToObject(root, "size", ST_BLANK_SIZE);
+            cJSON_AddNumberToObject(root, "size", size);
+            cJSON_AddStringToObject(root, "density", hd ? "hd" : "dd");
             ret = send_json(req, "201 Created", root);
         }
     }
-    free(raw);
+    free(buf);
     xSemaphoreGive(api_lock);
     return ret;
 }

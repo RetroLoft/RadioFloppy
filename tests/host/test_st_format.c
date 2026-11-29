@@ -78,8 +78,48 @@ int main(void)
         }
     }
     CHECK(good == 160);
-    free(track);
     free(d);
+
+    printf("HD layout\n");
+    uint8_t *h = malloc(ST_BLANK_HD_SIZE);
+    st_format_blank_hd(h, 0x654321);
+    CHECK(ST_BLANK_HD_SIZE == 1474560);
+    CHECK(le16(h + 11) == 512 && h[13] == 1 && le16(h + 14) == 1 && h[16] == 2);
+    CHECK(le16(h + 17) == 224 && le16(h + 19) == 2880 && h[21] == 0xf0);
+    CHECK(le16(h + 22) == 9 && le16(h + 24) == 18 && le16(h + 26) == 2);
+    CHECK(h[510] == 0x55 && h[511] == 0xaa && boot_sum(h) != 0x1234);
+    for (int f = 0; f < 2; f++) {
+        const uint8_t *fat = h + (1 + f * 9) * 512;
+        CHECK(fat[0] == 0xf0 && fat[1] == 0xff && fat[2] == 0xff);
+        int rest = 0;
+        for (int i = 3; i < 9 * 512; i++) rest |= fat[i];
+        CHECK(rest == 0);
+    }
+    int hroot = 0;
+    for (int i = 19 * 512; i < 33 * 512; i++) hroot |= h[i];
+    CHECK(hroot == 0 && h[33 * 512] == 0xe5 && h[ST_BLANK_HD_SIZE - 1] == 0xe5);
+    CHECK(st_check_image(h, ST_BLANK_HD_SIZE, &info) == ST_OK);
+    CHECK(info.bpb_ok && info.cylinders == 80 && info.heads == 2 && info.sectors == 18);
+    mfm_layout_t hl = mfm_layout(18);
+    int hgood = 0;
+    for (int cyl = 0; cyl < 80; cyl++) {
+        for (int head = 0; head < 2; head++) {
+            const uint8_t *sec = h + (size_t)(cyl * 2 + head) * 18 * 512;
+            mfm_build_track(track, &hl, sec, cyl, head);
+            hgood += mfm_verify_track(track, &hl, sec, cyl, head) == 18;
+        }
+    }
+    CHECK(hgood == 160);
+    /* The system area alone + 0xE5 fill is the same image. */
+    uint8_t *h2 = malloc(ST_BLANK_HD_SIZE);
+    memset(h2, 0xe5, ST_BLANK_HD_SIZE);
+    st_format_system(h2, true, 0x654321);
+    CHECK(st_format_system_bytes(true) == 33 * 512 && st_format_system_bytes(false) == 18 * 512);
+    CHECK(memcmp(h, h2, ST_BLANK_HD_SIZE) == 0);
+    free(h2);
+    free(h);
+    free(track);
+
     printf(failures ? "FAILED (%d)\n" : "blank disk OK\n", failures);
     return failures != 0;
 }

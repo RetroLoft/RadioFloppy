@@ -199,6 +199,15 @@ def sd_tests(cc):
     check(r[0] == 409 and err(r) == "FILE_EXISTS", "same name again: FILE_EXISTS")
     check(call("POST", "/api/v1/sd/disks", {"path": T, "name": "a/b"})[0] == 422, "name with '/': refused")
     check(call("POST", "/api/v1/sd/disks", {"path": "nope " + T, "name": "x"})[0] == 404, "missing folder: 404")
+    r = call("POST", "/api/v1/sd/disks", {"path": T, "name": "Big disk", "density": "hd"})
+    check(r[0] == 201 and r[1]["size"] == 1474560 and r[1]["density"] == "hd",
+          "new HD disk Big disk.st (1.44 MB)")
+    r = call("POST", "/api/v1/sd/disks", {"path": T, "name": "x", "density": "ed"})
+    check(r[0] == 422 and err(r) == "INVALID_DENSITY", "density 'ed': INVALID_DENSITY")
+    r = call("PUT", "/api/v1/current", {"sd_path": T + "/Big disk.st"})
+    check(r[0] == 200 and r[1]["sides"] == 2 and r[1]["sectors"] == 18 and r[1]["cylinders"] == 80,
+          "the new HD disk can be inserted (80/2/18)")
+    check(wp()["state"] == "writable", "an HD disk from the SD card is writable: " + wp()["reason"])
     r = call("PUT", "/api/v1/current", {"sd_path": T + "/Save games.st"})
     check(r[0] == 200 and r[1]["sides"] == 2 and r[1]["sectors"] == 9 and r[1]["cylinders"] == 80,
           "the new disk can be inserted (80/2/9)")
@@ -356,7 +365,7 @@ def main():
     cur = current()
     check(cur["cylinders"] == 80 and cur["sides"] == 2 and cur["sectors"] == 18,
           "current: 80/2/18")
-    check(cur["write"]["state"] == "read_only", "an HD disk is read-only (for now)")
+    check(cur["write"]["state"] == "read_only", "a temporary HD disk is read-only")
     c, d = upload(rl, "Retroloft test.st", destination="psram")
     cur = current()
     check(c[0] == 201 and d and d[0] == 200 and cur["sectors"] == 9,

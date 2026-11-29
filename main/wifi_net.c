@@ -19,6 +19,7 @@
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "dhcpserver/dhcpserver.h"
+#include "mdns.h"
 #include "nvs_flash.h"
 
 #include "fw_update.h"
@@ -67,8 +68,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             esp_timer_stop(verify_timer);
             setup_mode_verify_done();
         }
-        printf("WiFi: connected to \"%s\", IP %s, API http://%s/api/v1/status\n",
-               cfg_now.wifi_ssid, ip_str, ip_str);
+        printf("WiFi: connected to \"%s\", IP %s, API http://%s/api/v1/status "
+               "(or http://%s.local/)\n",
+               cfg_now.wifi_ssid, ip_str, ip_str, cfg_now.hostname);
         fw_update_mark_valid();         /* a new firmware works: keep it */
     }
 }
@@ -189,6 +191,21 @@ static esp_err_t run_init(void)
     return start_result;
 }
 
+/* <hostname>.local on the network (mDNS), with the web page as an
+ * _http._tcp service. Follows the STA interface by itself. */
+static void start_mdns(void)
+{
+    esp_err_t err = mdns_init();
+    if (err == ESP_OK) {
+        mdns_hostname_set(cfg_now.hostname);
+        mdns_instance_name_set("RadioFloppy");
+        err = mdns_service_add("RadioFloppy", "_http", "_tcp", 80, NULL, 0);
+    }
+    if (err != ESP_OK) {
+        printf("WiFi: mDNS not started (%s)\n", esp_err_to_name(err));
+    }
+}
+
 esp_err_t wifi_net_start(uint32_t verify_ms)
 {
     settings_get(&cfg_now);
@@ -201,6 +218,9 @@ esp_err_t wifi_net_start(uint32_t verify_ms)
     printf("WiFi: %s, joining \"%s\" (host name %s)\n",
            err == ESP_OK ? "started" : esp_err_to_name(err), cfg_now.wifi_ssid,
            cfg_now.hostname);
+    if (err == ESP_OK) {
+        start_mdns();
+    }
     if (err == ESP_OK && verify_ms) {
         const esp_timer_create_args_t v = { .callback = verify_cb, .name = "wifi_verify" };
         if (esp_timer_create(&v, &verify_timer) == ESP_OK) {

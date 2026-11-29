@@ -122,9 +122,6 @@ static const char *protect_reason(void)
     if (!sd_card_present()) {
         return "no SD card";
     }
-    if (MFM_IS_HD(d.sectors)) {
-        return "HD disk (read-only for now)";
-    }
     if (!disk_writable_data()) {
         return "no memory to keep the sectors";
     }
@@ -234,7 +231,9 @@ static void handle_write(size_t nsym)
         return;
     }
     int n = to_intervals(rx_copy, nsym);
-    mfm_wr_result_t r = mfm_decode_write(intervals, n, RX_TICK_NS, &mark, data);
+    disk_get_current(&d);
+    int cell_ns = MFM_IS_HD(d.sectors) ? 1000 : 2000;     /* 500 / 250 kbit/s */
+    mfm_wr_result_t r = mfm_decode_write(intervals, n, RX_TICK_NS, cell_ns, &mark, data);
     if (r != MFM_WR_OK) {
         reject(r == MFM_WR_BAD_CRC ? "CRC error" : r == MFM_WR_SHORT ? "incomplete data"
                : r == MFM_WR_ID_FIELD ? "track format (not supported)" : "no data mark", &ws);
@@ -257,8 +256,10 @@ static void handle_write(size_t nsym)
     int sector = 0;
     int off = mfm_sector_at(&layout, ws.cyl, ws.side, pos, &sector);
     if (off < WRITE_OFFSET_MIN || off > WRITE_OFFSET_MAX) {
-        char why[48];
-        snprintf(why, sizeof(why), "position (%d cells after an ID)", off);
+        char why[112];
+        snprintf(why, sizeof(why), "position (%d cells after an ID; phase %lld us, cell %lu of "
+                 "%lu, INDEX period %ld us)", off, (long long)phase, (unsigned long)pos,
+                 (unsigned long)layout.cells, (long)ws.index_period_us);
         reject(why, &ws);
         return;
     }
@@ -337,7 +338,7 @@ static esp_err_t save_journal(const disk_snapshot_t *snap, char *msg, size_t msz
         snprintf(msg, msz, "not a disk from the SD card");
         return ESP_ERR_INVALID_STATE;
     }
-    uint32_t crc = esp_rom_crc32_le(0, snap->data, snap->size);
+    uint32_t crc = snap->crc;
     int64_t t0 = esp_timer_get_time();
 
     disk_copy_lock();
@@ -352,13 +353,14 @@ static esp_err_t save_journal(const disk_snapshot_t *snap, char *msg, size_t msz
         err = disk_copy_patch_begin(snap->size);
         for (uint32_t i = 0; i < 32 && err == ESP_OK; i++) {
             if ((snap->mask & (1u << i)) && i * RF_COPY_BLOCK < snap->size) {
-                err = disk_copy_patch(i * RF_COPY_BLOCK, snap->data + i * RF_COPY_BLOCK);
+                err = disk_copy_patch(i * RF_COPY_BLOCK, snap->blk[i]);
             }
         }
     } else {
         err = disk_copy_begin(snap->size);
-        if (err == ESP_OK) {
-            err = disk_copy_write(snap->data, snap->size);
+        for (uint32_t i = 0, off = 0; off < snap->size && err == ESP_OK; i++, off += RF_COPY_BLOCK) {
+            err = disk_copy_write(snap->blk[i], snap->size - off < RF_COPY_BLOCK ? snap->size - off
+                                                                               : RF_COPY_BLOCK);
         }
     }
     if (err == ESP_OK && !journaled) {
@@ -389,7 +391,8 @@ static esp_err_t save_journal(const disk_snapshot_t *snap, char *msg, size_t msz
     if (r == SD_NOT_FOUND || (r == SD_OK && (fsize != snap->size ||
                                              (fcrc != d.file_crc && fcrc != crc)))) {
         char saved[SD_REL_MAX + 1];
-        r = sd_card_save_changes(d.sd_path, snap->data, snap->size, crc, saved, sizeof(saved));
+        r = sd_card_save_changes(d.sd_path, snap->blk, snap->size, RF_COPY_BLOCK, crc, saved,
+                                 sizeof(saved));
         if (r == SD_OK) {
             disk_copy_mark_synced();
             disk_note_sd_changed(d.sd_path, false);     /* this disk is not that file */
@@ -404,7 +407,7 @@ static esp_err_t save_journal(const disk_snapshot_t *snap, char *msg, size_t msz
     } else if (r == SD_OK && fcrc != crc) {
         /* Earlier changes not on the card yet: everything. */
         uint32_t mask = d.file_crc == d.crc32 ? snap->mask : UINT32_MAX;
-        r = sd_card_update(d.sd_path, snap->data, snap->size, mask, RF_COPY_BLOCK);
+        r = sd_card_update(d.sd_path, snap->blk, snap->size, mask, RF_COPY_BLOCK);
         if (r == SD_OK) {
             r = sd_card_file_crc(d.sd_path, &fcrc, &fsize);
         }
@@ -448,9 +451,9 @@ static esp_err_t save_now(void)
         if (err != ESP_OK) {
             disk_snapshot_failed(&snap);    /* still to be saved */
         }
-        free(snap.data);
+        disk_snapshot_release(&snap);
     } else {
-        snprintf(msg, sizeof(msg), "no memory for a copy of the image");
+        snprintf(msg, sizeof(msg), "no memory for a copy of the changed blocks");
     }
     saving = false;
     portENTER_CRITICAL(&st_lock);

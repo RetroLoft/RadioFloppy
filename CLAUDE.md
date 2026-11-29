@@ -21,7 +21,7 @@ add a handoff file before committing.
 
 | Branch | State |
 | --- | --- |
-| `main` | Firmware for **PCB revision 2 and v1.2** (v1.2: same pins plus GPIO3), tested on the boards: HFE player, LEDs, images on the SD card, writing through the flash journal, HD disks (read-only). v1.2 runs in the user's Falcon as drive A:. The only branch (the `wip/*` branches were merged and deleted 2026-10-25). |
+| `main` | Firmware for **PCB revision 2 and v1.2** (v1.2: same pins plus GPIO3), tested on the boards: HFE player, LEDs, images on the SD card, writing through the flash journal, HD disks (read and write, blank HD disks). v1.2 runs in the user's Falcon as drive A:. The only branch (the `wip/*` branches were merged and deleted 2026-10-25). |
 
 **PCB revision 1 is history**: not supported any more, no need to keep it
 working. Never flash current firmware on a rev 1 board (GPIO20 is the
@@ -76,8 +76,9 @@ with `PATH=/c/msys64/ucrt64/bin:$PATH`. UI test: set `CHROME` to the
 Chrome executable. Turn off the WireGuard `retroloft` tunnel there: it also
 routes 192.168.178.0/24 and hides the board.
 
-Device: API `http://192.168.178.160/api/v1/status` (v1.2 board; DHCP, may
-change; find it by MAC `c4:9e:7e:3e:4e:98` with `ip neigh`). The v1.2
+Device: API `http://192.168.178.160/api/v1/status` or
+`http://radiofloppy.local/` (mDNS; v1.2 board; DHCP, may change; find it by
+MAC `c4:9e:7e:3e:4e:98` with `ip neigh`). The v1.2
 DevKitC **resets when its UART port is opened** (the rev 2 one did not).
 Use the DevKitC's **UART** USB port for flashing and logs (reset through
 RTS/EN, as `idf.py flash` and `idf.py monitor` do). The native USB port disappears once the firmware runs

@@ -62,6 +62,7 @@ typedef struct {
 typedef struct {
     int64_t time_us;        /* WGATE asserted */
     int64_t index_us;       /* start of the INDEX pulse before it */
+    int32_t index_period_us;    /* between the last two INDEX pulses (debug) */
     int8_t cyl;
     int8_t side;
     bool writable;          /* WPROT was released: the write is allowed */

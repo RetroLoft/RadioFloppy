@@ -38,5 +38,5 @@ idf_component_register(SRCS "main.c"
                                      esp_timer esp_psram heap spi_flash
                                      esp_wifi esp_netif esp_event nvs_flash esp_http_server json esp_app_format
                                      bootloader_support lwip app_update
-                                     esp_http_client mbedtls)
+                                     esp_http_client mbedtls mdns)
 

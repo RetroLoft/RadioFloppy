@@ -327,13 +327,13 @@ int mfm_sector_at(const mfm_layout_t *l, uint8_t cyl, uint8_t head, uint32_t pos
  * Intervals -> cells: each interval is a whole number of bitcells (2..4 in
  * valid MFM); a slow phase correction follows the writer's clock.
  */
-mfm_wr_result_t mfm_decode_write(const uint16_t *intervals, int n, int tick_ns,
+mfm_wr_result_t mfm_decode_write(const uint16_t *intervals, int n, int tick_ns, int cell_ns,
                                  uint8_t *mark, uint8_t data[MFM_SECTOR_SIZE])
 {
     static uint8_t cells[WR_MAX_CELLS];
     int nc = 0;
-    /* Cell period in 1/256 ticks; 2000 ns nominal. */
-    int32_t period = (2000 * 256) / tick_ns;
+    /* Cell period in 1/256 ticks (cell_ns nominal). */
+    int32_t period = (cell_ns * 256) / tick_ns;
 
     for (int i = 0; i < n && nc < WR_MAX_CELLS; i++) {
         int32_t t = (int32_t)intervals[i] * 256;

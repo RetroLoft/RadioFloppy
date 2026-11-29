@@ -95,8 +95,28 @@ static uint8_t *active_raw;         /* NULL: disk not writable */
 static uint8_t *prepared_raw;       /* copy taken by disk_prepare() */
 static disk_info_t active_geo;      /* geometry and id belonging to active_raw */
 static uint32_t dirty_mask;         /* bit i: 64 KiB region i changed */
+/* The snapshot being saved (copy on write, under raw_lock): its blocks
+ * point into raw_of_snap where they were not copied. A disk change while
+ * it lives hands the old sectors over (freed at the release). */
+static disk_snapshot_t *live_snap;
+static uint8_t *raw_of_snap;
+static bool snap_owns_raw;
+static uint32_t snap_copied;        /* bit i: blk[i] is a copy (heap) */
 #define DIRTY_REGION    (64u * 1024u)
 _Static_assert(DIRTY_REGION == RF_COPY_BLOCK, "a changed region is one block of the flash copy");
+_Static_assert(DIRTY_REGION == DISK_SNAP_BLOCK, "snapshot blocks are the changed regions");
+_Static_assert((uint64_t)DISK_SNAP_BLOCK * DISK_SNAP_BLOCKS >= ST_MAX_SIZE, "an image fits a snapshot");
+
+/* The old sectors are going: a live snapshot keeps them (raw_lock held).
+ * true: the caller must not free them. */
+static bool snap_keeps(uint8_t *old)
+{
+    if (old && live_snap && old == raw_of_snap) {
+        snap_owns_raw = true;
+        return true;
+    }
+    return false;
+}
 volatile uint32_t disk_media_gen;   /* +1 per disk change */
 
 /*
@@ -527,7 +547,9 @@ static void sync_pending_copy(void)
     bool wrote = false;
     if (r == SD_OK && size == ci.size && crc == ci.base_crc) {
         wrote = true;
-        r = sd_card_update(ci.path, buf, ci.size, UINT32_MAX, DIRTY_REGION);
+        const uint8_t *blocks[SD_MAX_REGIONS];
+        sd_card_regions(buf, ci.size, DIRTY_REGION, blocks);
+        r = sd_card_update(ci.path, blocks, ci.size, UINT32_MAX, DIRTY_REGION);
         if (r == SD_OK) {
             r = sd_card_file_crc(ci.path, &crc, &size);
         }
@@ -539,7 +561,9 @@ static void sync_pending_copy(void)
     } else if (!wrote && (r == SD_NOT_FOUND || r == SD_OK)) {
         /* The file was replaced or deleted (on a PC): keep both. */
         char saved[SD_REL_MAX + 1];
-        r = sd_card_save_changes(ci.path, buf, ci.size, ci.crc, saved, sizeof(saved));
+        const uint8_t *blocks[SD_MAX_REGIONS];
+        sd_card_regions(buf, ci.size, DIRTY_REGION, blocks);
+        r = sd_card_save_changes(ci.path, blocks, ci.size, DIRTY_REGION, ci.crc, saved, sizeof(saved));
         if (r == SD_OK) {
             disk_copy_mark_synced();
         }
@@ -652,6 +676,9 @@ static esp_err_t take_out_current(void)
     active_geo = (disk_info_t) { .source = DISK_SRC_NONE };
     dirty_mask = 0;
     disk_media_gen++;
+    if (snap_keeps(old)) {
+        old = NULL;
+    }
     xSemaphoreGive(raw_lock);
     free(old);
     disk_info_t none = { .source = DISK_SRC_NONE };
@@ -733,7 +760,6 @@ esp_err_t disk_image_init(void)
         prepared_ptr = region;
         prepared_stride = MFM_HD_BYTES;
         prepared_hd = true;
-        info.keep_sectors = false;      /* HD: read-only for now */
     }
 
     prepared_kind = DISK_TRACKS_MFM;
@@ -773,20 +799,26 @@ esp_err_t disk_prepare(const uint8_t *raw, const disk_info_t *info)
     xSemaphoreTake(raw_lock, portMAX_DELAY);
     free(prepared_raw);
     prepared_raw = NULL;
-    if (raw && info->keep_sectors && !hd) {         /* HD: read-only for now */
-        prepared_raw = heap_caps_malloc(info->size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (prepared_raw) {
-            memcpy(prepared_raw, raw, info->size);
-        } else {
-            printf("Disk: no PSRAM to keep the sectors - this disk cannot be written\n");
-        }
-    }
     xSemaphoreGive(raw_lock);
     /* The verifier may be reading the buffer that is about to be reused. */
     verify_stop();
+    /* After an HD disk this takes it out: its 1.44 MB of kept sectors are
+     * freed before the copy below needs memory. */
     esp_err_t err = make_room(hd);
     if (err != ESP_OK) {
         return err;
+    }
+    if (raw && info->keep_sectors && !hd) {         /* HD here: a temporary (PSRAM) disk, never written */
+        uint8_t *copy = heap_caps_malloc(info->size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (copy) {
+            memcpy(copy, raw, info->size);
+        } else {
+            printf("Disk: no PSRAM to keep the sectors (largest block %u KiB) - this disk cannot "
+                   "be written\n", (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024));
+        }
+        xSemaphoreTake(raw_lock, portMAX_DELAY);
+        prepared_raw = copy;
+        xSemaphoreGive(raw_lock);
     }
     prepared_kind = DISK_TRACKS_MFM;
     return build_tracks(prepared_ptr, prepared_stride, raw, info, &prepared_cells);
@@ -816,18 +848,29 @@ esp_err_t disk_prepare_hd_sd(disk_info_t *info)
         return ESP_FAIL;
     }
     xSemaphoreTake(raw_lock, portMAX_DELAY);
-    free(prepared_raw);                 /* HD: read-only for now, no sectors kept */
+    free(prepared_raw);
     prepared_raw = NULL;
     xSemaphoreGive(raw_lock);
     verify_stop();
-    uint8_t *sec = heap_caps_malloc(track_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!sec) {
-        return ESP_ERR_NO_MEM;
-    }
+    /* The current disk out first: its kept sectors are freed, which gives
+     * the 1.44 MB below a better chance. */
     esp_err_t err = make_room(true);
     if (err != ESP_OK) {
-        free(sec);
         return err;
+    }
+    /* A writable disk keeps all its sectors (1.44 MB): read into that
+     * buffer track by track. Without the memory: one track at a time, and
+     * the disk is read-only. */
+    uint8_t *all = info->keep_sectors ?
+                   heap_caps_malloc(info->size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : NULL;
+    uint8_t *sec = all ? NULL : heap_caps_malloc(track_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!all && !sec) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (info->keep_sectors && !all) {
+        printf("Disk: no PSRAM to keep the sectors (largest block %u KiB) - this disk cannot "
+               "be written\n", (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024));
+        info->keep_sectors = false;
     }
     int64_t t0 = esp_timer_get_time();
     sd_reader_t *rd = NULL;
@@ -843,6 +886,9 @@ esp_err_t disk_prepare_hd_sd(disk_info_t *info)
                 mfm_build_blank_track(dst, layout.cells);
                 continue;
             }
+            if (all) {
+                sec = all + ((uint32_t)cyl * info->heads + head) * track_bytes;
+            }
             for (uint32_t have = 0, got = 0; have < track_bytes && err == ESP_OK; have += got) {
                 if (sd_card_reader_read(rd, sec + have, track_bytes - have, &got) != SD_OK ||
                     got == 0) {
@@ -856,24 +902,35 @@ esp_err_t disk_prepare_hd_sd(disk_info_t *info)
         }
     }
     sd_card_reader_close(rd);
-    free(sec);
+    if (!all) {
+        free(sec);
+    }
     if (err != ESP_OK) {
+        free(all);
         printf("ERROR: HD %s: %s - the drive has no disk now\n", info->sd_path, esp_err_to_name(err));
         return err;
     }
     info->crc32 = info->file_crc = crc;
-    info->keep_sectors = false;
+    xSemaphoreTake(raw_lock, portMAX_DELAY);
+    prepared_raw = all;                 /* NULL: read-only */
+    xSemaphoreGive(raw_lock);
     prepared_kind = DISK_TRACKS_MFM;
     prepared_cells = layout.cells;
-    printf("HD tracks: %d/%d/%d read from the SD card and encoded in %lld ms\n", info->cylinders,
-           info->heads, info->sectors, (esp_timer_get_time() - t0) / 1000);
+    printf("HD tracks: %d/%d/%d read from the SD card and encoded in %lld ms%s\n", info->cylinders,
+           info->heads, info->sectors, (esp_timer_get_time() - t0) / 1000,
+           all ? "" : " (sectors not kept: read-only)");
     return ESP_OK;
 }
 
 void disk_verify_active(const uint8_t *raw, const disk_info_t *info)
 {
-    if (raw && !info->hfe) {
-        verify_start(raw, info);        /* MFM tracks only */
+    if (info->hfe) {
+        return;                         /* MFM tracks only */
+    }
+    /* Not for HD from the card (raw NULL): a copy of 1.44 MB for the
+     * check would leave too little PSRAM for the next disk change. */
+    if (raw) {
+        verify_start(raw, info);
     }
 }
 
@@ -900,18 +957,27 @@ esp_err_t disk_activate_prepared(const disk_info_t *info, uint32_t timeout_ms)
     active_geo = *info;
     dirty_mask = 0;
     disk_media_gen++;
+    if (snap_keeps(old)) {
+        old = NULL;
+    }
     xSemaphoreGive(raw_lock);
     free(old);
     drive_set_hd(hd);
     set_current(info);
-    /* ST <-> HFE: the flux stream follows (restarts in the other mode). */
-    flux_stream_set_mode(info->hfe ? FLUX_MODE_HFE : FLUX_MODE_ST);
+    /* ST <-> HFE: the flux stream follows (restarts in the other mode).
+     * Same mode: restarted as well, so the new track starts on INDEX. */
+    flux_mode_t fm = info->hfe ? FLUX_MODE_HFE : FLUX_MODE_ST;
+    if (fm != flux_stream_mode()) {
+        flux_stream_set_mode(fm);
+    } else {
+        flux_stream_resync();
+    }
     /* Let a flux-encoder refill that started on the old buffer finish
      * before anybody may overwrite that buffer. */
     vTaskDelay(pdMS_TO_TICKS(20));
     printf("Active disk: %s (%s%s)%s\n", info->name,
            info->source == DISK_SRC_PSRAM ? "PSRAM" : info->sd_copy ? "flash copy" : "SD card",
-           info->hfe ? ", HFE" : hd ? ", HD, read-only" : "",
+           info->hfe ? ", HFE" : hd ? ", HD" : "",
            how == DRIVE_SWAP_SELECTED ? " - changed while the drive was selected" : "");
     return ESP_OK;
 }
@@ -925,11 +991,11 @@ bool disk_writable_data(void)
 
 esp_err_t disk_write_sector(uint32_t gen, int cyl, int head, int sector, const uint8_t *data)
 {
-    static uint8_t *work;
+    static uint8_t *work;               /* PSRAM: the internal RAM is needed for DMA */
     esp_err_t err = ESP_OK;
 
     if (!work) {
-        work = heap_caps_malloc(MFM_DD_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        work = heap_caps_malloc(MFM_MAX_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (!work) {
             return ESP_ERR_NO_MEM;
         }
@@ -944,6 +1010,25 @@ esp_err_t disk_write_sector(uint32_t gen, int cyl, int head, int sector, const u
         err = ESP_ERR_INVALID_ARG;
     } else {
         size_t off = ((size_t)(cyl * g->heads + head) * g->sectors + (sector - 1)) * MFM_SECTOR_SIZE;
+        /* A save in progress still needs these blocks as they were. */
+        for (uint32_t b = off / DIRTY_REGION; b <= (off + MFM_SECTOR_SIZE - 1) / DIRTY_REGION &&
+             err == ESP_OK; b++) {
+            if (live_snap && raw_of_snap == active_raw && !(snap_copied & (1u << b))) {
+                uint32_t len = g->size - b * DIRTY_REGION < DIRTY_REGION ? g->size - b * DIRTY_REGION
+                                                                         : DIRTY_REGION;
+                uint8_t *copy = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                if (copy) {
+                    memcpy(copy, active_raw + b * DIRTY_REGION, len);
+                    live_snap->blk[b] = copy;
+                    snap_copied |= 1u << b;
+                } else {
+                    err = ESP_ERR_NO_MEM;
+                }
+            }
+        }
+    }
+    if (err == ESP_OK && active_raw && gen == disk_media_gen) {
+        size_t off = ((size_t)(cyl * g->heads + head) * g->sectors + (sector - 1)) * MFM_SECTOR_SIZE;
         memcpy(active_raw + off, data, MFM_SECTOR_SIZE);
         dirty_mask |= 1u << (off / DIRTY_REGION);
         if ((off + MFM_SECTOR_SIZE - 1) / DIRTY_REGION != off / DIRTY_REGION) {
@@ -952,8 +1037,8 @@ esp_err_t disk_write_sector(uint32_t gen, int cyl, int head, int sector, const u
         /* The same encoder as for reading: the track now carries the new
          * sector. Only that sector's bytes differ from what is playing. */
         mfm_layout_t layout = mfm_layout(g->sectors);
-        if (layout.cells / 8 > MFM_DD_BYTES || active_hd) {
-            err = ESP_ERR_INVALID_STATE;    /* HD: read-only for now */
+        if (layout.cells / 8 > (uint32_t)disk_track_stride) {
+            err = ESP_ERR_INVALID_STATE;    /* the playing buffer does not fit this layout */
         } else {
             mfm_build_track(work, &layout, sector_data(active_raw, g, cyl, head), cyl, head);
             memcpy(track_ptr(active_ptr, disk_track_stride, cyl, head), work, layout.cells / 8);
@@ -972,22 +1057,72 @@ esp_err_t disk_snapshot(disk_snapshot_t *snap)
 {
     memset(snap, 0, sizeof(*snap));
     xSemaphoreTake(raw_lock, portMAX_DELAY);
-    if (!dirty_mask || !active_raw) {
+    if (!dirty_mask || !active_raw || live_snap) {
         xSemaphoreGive(raw_lock);
-        return ESP_ERR_NOT_FOUND;
+        return live_snap ? ESP_ERR_INVALID_STATE : ESP_ERR_NOT_FOUND;
     }
-    snap->data = heap_caps_malloc(active_geo.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!snap->data) {
-        xSemaphoreGive(raw_lock);
-        return ESP_ERR_NO_MEM;
+    uint32_t size = active_geo.size, copied = 0;
+    for (uint32_t b = 0; b < DISK_SNAP_BLOCKS; b++) {
+        uint32_t off = b * DIRTY_REGION;
+        if (off >= size) {
+            break;
+        }
+        snap->blk[b] = active_raw + off;
+        if (dirty_mask & (1u << b)) {
+            uint32_t len = size - off < DIRTY_REGION ? size - off : DIRTY_REGION;
+            uint8_t *copy = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (!copy) {
+                for (uint32_t k = 0; k < b; k++) {
+                    if (copied & (1u << k)) {
+                        free((void *)snap->blk[k]);
+                    }
+                }
+                xSemaphoreGive(raw_lock);
+                memset(snap, 0, sizeof(*snap));
+                return ESP_ERR_NO_MEM;
+            }
+            memcpy(copy, active_raw + off, len);
+            snap->blk[b] = copy;
+            copied |= 1u << b;
+        }
     }
-    memcpy(snap->data, active_raw, active_geo.size);
-    snap->size = active_geo.size;
+    snap->crc = esp_rom_crc32_le(0, active_raw, size);
+    snap->size = size;
     snap->mask = dirty_mask;
     snap->gen = disk_media_gen;
     dirty_mask = 0;
+    live_snap = snap;
+    raw_of_snap = active_raw;
+    snap_owns_raw = false;
+    snap_copied = copied;
     xSemaphoreGive(raw_lock);
     return ESP_OK;
+}
+
+void disk_snapshot_release(disk_snapshot_t *snap)
+{
+    uint8_t *raw = NULL;
+
+    xSemaphoreTake(raw_lock, portMAX_DELAY);
+    if (snap != live_snap) {
+        xSemaphoreGive(raw_lock);
+        return;
+    }
+    for (uint32_t b = 0; b < DISK_SNAP_BLOCKS; b++) {
+        if (snap_copied & (1u << b)) {
+            free((void *)snap->blk[b]);
+        }
+    }
+    if (snap_owns_raw) {
+        raw = raw_of_snap;              /* the disk changed during the save */
+    }
+    live_snap = NULL;
+    raw_of_snap = NULL;
+    snap_owns_raw = false;
+    snap_copied = 0;
+    memset(snap, 0, sizeof(*snap));
+    xSemaphoreGive(raw_lock);
+    free(raw);
 }
 
 void disk_snapshot_failed(const disk_snapshot_t *snap)

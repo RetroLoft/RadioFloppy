@@ -54,6 +54,7 @@ static uint32_t rdata_rmt_sel;      /* GPIO matrix value with RMT connected */
 static uint32_t index_rmt_sel;
 
 static uint32_t cell_pos;           /* rotational position, 0..cells-1 */
+static uint32_t enc_cells = MFM_TRACK_CELLS;    /* the track length cell_pos counts in */
 static uint32_t cells_since_flux;
 static uint32_t tick_frac;          /* timing remainder, in 1/cells ticks */
 
@@ -89,9 +90,21 @@ static size_t IRAM_ATTR flux_encode(const void *data, size_t data_size,
     const uint8_t *raw = disk_track_raw(drive_cylinder(),
                                         gpio_ll_get_level(&GPIO, PIN_FDD_SIDE) ? 0 : 1);
     const uint32_t cells = disk_track_cells;
-    uint32_t pos = cell_pos < cells ? cell_pos : 0;     /* track length may change */
+    uint32_t pos = cell_pos;
     uint32_t dist = cells_since_flux;
-    uint32_t frac = tick_frac % cells;
+    uint32_t frac = tick_frac;
+    if (cells != enc_cells) {
+        /* Another track length (disk change, e.g. via the blank track, or
+         * DD <-> HD): the same moment of the revolution, so the track still
+         * starts at INDEX. Writing finds the sector from the time since
+         * INDEX (disk_write.c). */
+        pos = (uint32_t)((uint64_t)cell_pos * cells / enc_cells);
+        frac = 0;
+        enc_cells = cells;
+    }
+    if (pos >= cells) {
+        pos = 0;
+    }
     size_t n = 0;
 
     while (n < symbols_free) {
@@ -488,15 +501,8 @@ esp_err_t flux_stream_init(void)
     return start_channels();
 }
 
-esp_err_t flux_stream_set_mode(flux_mode_t m)
+static esp_err_t restart(flux_mode_t m)
 {
-    if (!data_chan) {
-        mode = m;                       /* not started (yet): flux_stream_init uses it */
-        return ESP_OK;
-    }
-    if (m == mode) {
-        return ESP_OK;
-    }
     /* Stop both, reset every encoder state, start again together at tick 0. */
     ESP_ERROR_CHECK(rmt_disable(data_chan));
     ESP_ERROR_CHECK(rmt_disable(index_chan));
@@ -507,6 +513,7 @@ esp_err_t flux_stream_set_mode(flux_mode_t m)
     cell_pos = 0;
     cells_since_flux = 0;
     tick_frac = 0;
+    enc_cells = disk_track_cells;
     h_t = h_rev_start = 0;
     h_buf = NULL;
     h_cyl = h_side = -1;
@@ -517,11 +524,28 @@ esp_err_t flux_stream_set_mode(flux_mode_t m)
     i_rev = (uint32_t)-1;
     i_t = 0;
     i_high = 0;
+    flux_mode_t old = mode;
     mode = m;
     ESP_ERROR_CHECK(rmt_enable(data_chan));
     ESP_ERROR_CHECK(rmt_enable(index_chan));
-    printf("Flux: %s mode\n", m == FLUX_MODE_ST ? "ST (200 ms rotation)" : "HFE (native timing)");
+    if (m != old) {
+        printf("Flux: %s mode\n", m == FLUX_MODE_ST ? "ST (200 ms rotation)" : "HFE (native timing)");
+    }
     return start_channels();
+}
+
+esp_err_t flux_stream_set_mode(flux_mode_t m)
+{
+    if (!data_chan) {
+        mode = m;                       /* not started (yet): flux_stream_init uses it */
+        return ESP_OK;
+    }
+    return m == mode ? ESP_OK : restart(m);
+}
+
+esp_err_t flux_stream_resync(void)
+{
+    return data_chan ? restart(mode) : ESP_OK;
 }
 
 flux_mode_t flux_stream_mode(void)

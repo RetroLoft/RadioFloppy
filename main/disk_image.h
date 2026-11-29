@@ -179,16 +179,30 @@ esp_err_t disk_write_sector(uint32_t gen, int cyl, int head, int sector, const u
 /* Unsaved written sectors? */
 bool disk_dirty(void);
 
+#define DISK_SNAP_BLOCK     (64u * 1024u)   /* = RF_COPY_BLOCK */
+#define DISK_SNAP_BLOCKS    32              /* 2 MiB: an HD image fits */
+
+/*
+ * The image as it was at the snapshot, in 64 KiB blocks (copy on write):
+ * blk[i] is a copy of block i when it was changed, else it points into the
+ * kept sectors, and a sector written to such a block during the save
+ * copies the block first. So a save needs memory for the changes only.
+ */
 typedef struct {
-    uint8_t *data;          /* copy of the whole image (heap, caller frees) */
+    const uint8_t *blk[DISK_SNAP_BLOCKS];   /* NULL beyond the size */
     uint32_t size;
-    uint32_t mask;          /* changed 64 KiB regions */
+    uint32_t mask;          /* changed 64 KiB blocks */
     uint32_t gen;
+    uint32_t crc;           /* CRC-32 of the whole image */
 } disk_snapshot_t;
 
-/* Copy of the image with its changed blocks; the changes count as saved
- * from here on (ESP_ERR_NOT_FOUND: nothing to save). */
+/* The image with its changed blocks; the changes count as saved from here
+ * on (ESP_ERR_NOT_FOUND: nothing to save). One at a time; end it with
+ * disk_snapshot_release. */
 esp_err_t disk_snapshot(disk_snapshot_t *snap);
 
 /* Saving the snapshot failed: its blocks are unsaved again. */
 void disk_snapshot_failed(const disk_snapshot_t *snap);
+
+/* Done with the snapshot (saved or failed): frees its copies. */
+void disk_snapshot_release(disk_snapshot_t *snap);

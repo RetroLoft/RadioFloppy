@@ -334,7 +334,10 @@ def main():
                      % json.dumps(T + "/" + name), 30), "Insert: the uploaded file is the current floppy")
         check(b.wait(sd_row(name) + ".className == 'active'", 10), "marked Active in the SD list")
         b.set_file(cc, "#sdfile")     # same name again: confirm "Replace it?" (answered yes)
-        check(b.wait("document.getElementById('msg').innerText.includes('1 file stored')", 60), "replacing asks and works")
+        ok = b.wait("document.getElementById('msg').innerText.includes('1 file stored')", 60)
+        check(ok, "replacing asks and works")
+        if not ok:
+            print("        page says: " + str(b.js("document.getElementById('msg').innerText")))
         b.js("document.getElementById('newname').value = 'Save games'; "
              "document.getElementById('newform').requestSubmit()")
         check(b.wait("document.getElementById('msg').innerText.includes('is created on the SD card and is now "
@@ -346,6 +349,17 @@ def main():
             print("        page has: " + str(b.js("JSON.stringify(S.current)")))
         check(b.wait("S.sdData && S.sdData.entries.some(e => e.name === 'Save games.st' && e.size === 737280)", 20),
               "New disk listed (Save games.st, 720 KiB)")
+        b.js("document.getElementById('newname').value = 'Big disk'; "
+             "document.getElementById('newdens').value = 'hd'; "
+             "document.getElementById('newform').requestSubmit()")
+        check(b.wait("document.getElementById('msg').innerText.includes('is created on the SD card and is now "
+                     "the active floppy')", 40), "New HD disk: created and inserted")
+        check(b.wait("S.current && S.current.sd_path === %s && S.current.sectors === 18 && "
+                     "S.current.write.state === 'writable'" % json.dumps(T + "/Big disk.st"), 10),
+              "the new HD disk is the current floppy (18 sectors), writable")
+        check(b.wait("S.sdData && S.sdData.entries.some(e => e.name === 'Big disk.st' && e.size === 1474560)", 20),
+              "New HD disk listed (1.44 MB)")
+        b.js("document.getElementById('newdens').value = 'dd'")
         b.js("[...document.querySelectorAll('#sdcrumbs a')][0].click()")
         check(b.wait("S.sdPath === '' && S.sdState === 'ok'", 20), "breadcrumb back to the root directory")
         b.js(sd_row(T) + ".querySelector('button.danger').click()")

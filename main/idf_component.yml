@@ -1,0 +1,6 @@
+## IDF Component Manager Manifest File
+dependencies:
+  idf:
+    version: '>=5.5.0'
+  # radiofloppy.local (main/wifi_net.c)
+  espressif/mdns: ^1.8.0

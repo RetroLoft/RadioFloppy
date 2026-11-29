@@ -59,10 +59,12 @@ static void build_write(const uint8_t *data, uint8_t mark, int corrupt, int cut)
 
 /* Cells -> intervals between transitions in 0.1 us ticks, with a writer
  * clock off by ppm and random jitter of +-jit ticks. */
+static double cell_ticks = 20.0;        /* 2 us DD; 10 for HD */
+
 static int to_intervals(uint16_t *iv, int ppm, int jit, unsigned seed)
 {
     int n = 0, since = 0;
-    double cell = 20.0 * (1.0 + ppm / 1e6), t = 0, last = -1;
+    double cell = cell_ticks * (1.0 + ppm / 1e6), t = 0, last = -1;
     srand(seed);
     for (int i = 0; i < nc; i++) {
         t += cell;
@@ -91,7 +93,7 @@ static void test_decoder(void)
         build_write(data, 0xfb, 0, 0);
         int n = to_intervals(iv, cases[c].ppm, cases[c].jit, 1 + c);
         memset(out, 0, sizeof(out));
-        mfm_wr_result_t r = mfm_decode_write(iv, n, 100, &mark, out);
+        mfm_wr_result_t r = mfm_decode_write(iv, n, 100, 2000, &mark, out);
         CHECK(r == MFM_WR_OK && mark == 0xfb && memcmp(out, data, 512) == 0);
         if (r != MFM_WR_OK) printf("    case ppm %d jit %d: result %d\n", cases[c].ppm, cases[c].jit, r);
     }
@@ -101,41 +103,70 @@ static void test_decoder(void)
     memset(f, 0xff, 512);
     build_write(z, 0xfb, 0, 0);
     int n = to_intervals(iv, 5000, 3, 9);
-    CHECK(mfm_decode_write(iv, n, 100, &mark, out) == MFM_WR_OK && memcmp(out, z, 512) == 0);
+    CHECK(mfm_decode_write(iv, n, 100, 2000, &mark, out) == MFM_WR_OK && memcmp(out, z, 512) == 0);
     build_write(f, 0xf8, 0, 0);
     n = to_intervals(iv, -5000, 3, 10);
-    CHECK(mfm_decode_write(iv, n, 100, &mark, out) == MFM_WR_OK && mark == 0xf8 &&
+    CHECK(mfm_decode_write(iv, n, 100, 2000, &mark, out) == MFM_WR_OK && mark == 0xf8 &&
           memcmp(out, f, 512) == 0);
 
     /* Errors: bad CRC, cut short, no sync, an ID field (formatting). */
     build_write(data, 0xfb, 0x10, 0);
     n = to_intervals(iv, 0, 2, 11);
-    CHECK(mfm_decode_write(iv, n, 100, &mark, out) == MFM_WR_BAD_CRC);
+    CHECK(mfm_decode_write(iv, n, 100, 2000, &mark, out) == MFM_WR_BAD_CRC);
     build_write(data, 0xfb, 0, 16 * 100);
     n = to_intervals(iv, 0, 2, 12);
-    CHECK(mfm_decode_write(iv, n, 100, &mark, out) == MFM_WR_SHORT);
+    CHECK(mfm_decode_write(iv, n, 100, 2000, &mark, out) == MFM_WR_SHORT);
     for (int i = 0; i < 500; i++) iv[i] = 40 + (i % 3) * 20;   /* plain MFM, no sync */
-    CHECK(mfm_decode_write(iv, 500, 100, &mark, out) == MFM_WR_NO_SYNC);
+    CHECK(mfm_decode_write(iv, 500, 100, 2000, &mark, out) == MFM_WR_NO_SYNC);
     nc = 0; prev_bit = 0;
     for (int i = 0; i < 12; i++) put_byte(0x00);
     for (int i = 0; i < 3; i++) put_sync();
     put_byte(0xfe);
     for (int i = 0; i < 6; i++) put_byte(0x01);
     n = to_intervals(iv, 0, 0, 13);
-    CHECK(mfm_decode_write(iv, n, 100, &mark, out) == MFM_WR_ID_FIELD);
+    CHECK(mfm_decode_write(iv, n, 100, 2000, &mark, out) == MFM_WR_ID_FIELD);
 
     /* Noise pulses before the write (glitches) are skipped. */
     build_write(data, 0xfb, 0, 0);
     n = to_intervals(iv + 3, 0, 2, 14);
     iv[0] = 3; iv[1] = 150; iv[2] = 5;
-    CHECK(mfm_decode_write(iv, n + 3, 100, &mark, out) == MFM_WR_OK && memcmp(out, data, 512) == 0);
+    CHECK(mfm_decode_write(iv, n + 3, 100, 2000, &mark, out) == MFM_WR_OK && memcmp(out, data, 512) == 0);
+
+    /* HD: 1 us cells (10 ticks of 0.1 us), clock deviation and the jitter
+     * of the 0.1 us sampling. */
+    cell_ticks = 10.0;
+    struct { int ppm, jit; } hd[] = { { 0, 0 }, { 0, 1 }, { 15000, 1 }, { -15000, 1 }, { 0, 2 } };
+    for (size_t c = 0; c < sizeof(hd) / sizeof(hd[0]); c++) {
+        build_write(data, 0xfb, 0, 0);
+        n = to_intervals(iv, hd[c].ppm, hd[c].jit, 20 + c);
+        memset(out, 0, sizeof(out));
+        mfm_wr_result_t r = mfm_decode_write(iv, n, 100, 1000, &mark, out);
+        CHECK(r == MFM_WR_OK && mark == 0xfb && memcmp(out, data, 512) == 0);
+        if (r != MFM_WR_OK) printf("    HD case ppm %d jit %d: result %d\n", hd[c].ppm, hd[c].jit, r);
+    }
+    build_write(z, 0xfb, 0, 0);
+    n = to_intervals(iv, 5000, 1, 30);
+    CHECK(mfm_decode_write(iv, n, 100, 1000, &mark, out) == MFM_WR_OK && memcmp(out, z, 512) == 0);
+    build_write(f, 0xfb, 0, 0);
+    n = to_intervals(iv, -5000, 1, 31);
+    CHECK(mfm_decode_write(iv, n, 100, 1000, &mark, out) == MFM_WR_OK && memcmp(out, f, 512) == 0);
+    build_write(data, 0xfb, 0x10, 0);
+    n = to_intervals(iv, 0, 1, 32);
+    CHECK(mfm_decode_write(iv, n, 100, 1000, &mark, out) == MFM_WR_BAD_CRC);
+    /* A DD write decoded as HD (wrong density) is not taken for data. */
+    cell_ticks = 20.0;
+    build_write(data, 0xfb, 0, 0);
+    n = to_intervals(iv, 0, 2, 33);
+    CHECK(mfm_decode_write(iv, n, 100, 1000, &mark, out) != MFM_WR_OK);
 }
 
 /* Every sector's ID end, found by decoding a built track, matches
  * mfm_id_end_cell / mfm_sector_at. */
 static void test_position(void)
 {
-    for (int spt = 9; spt <= 11; spt++) {
+    static const int spts[] = { 9, 10, 11, MFM_HD_SECTORS };
+    for (size_t t = 0; t < sizeof(spts) / sizeof(spts[0]); t++) {
+        int spt = spts[t];
         mfm_layout_t l = mfm_layout(spt);
         uint8_t *secs = calloc(spt, 512);
         uint8_t *raw = malloc(MFM_MAX_BYTES);

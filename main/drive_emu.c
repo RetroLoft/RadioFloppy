@@ -36,6 +36,7 @@ static bool disk_present;
 static int64_t media_change_until_us;
 static volatile bool writable;          /* WPROT released: see drive_set_writable() */
 static volatile int64_t last_index_us;  /* start of the last INDEX pulse */
+static volatile int32_t index_period_us;
 static drive_write_start_t write_start; /* last WGATE assertion */
 static bool wrote_while_selected;       /* WGATE since our drive was selected */
 static bool disk_hd;                    /* the inserted disk is HD */
@@ -112,6 +113,7 @@ static void IRAM_ATTR drive_isr(void *arg)
         write_start = (drive_write_start_t) {
             .time_us = esp_timer_get_time(),
             .index_us = last_index_us,
+            .index_period_us = index_period_us,
             .cyl = current_track,
             .side = ev.st.side,
             .writable = writable && !ev.st.wprot,
@@ -143,7 +145,9 @@ static void IRAM_ATTR drive_isr(void *arg)
 /* Our own INDEX output (read back from the pad): the rotation reference. */
 static void IRAM_ATTR index_isr(void *arg)
 {
-    last_index_us = esp_timer_get_time();
+    int64_t now = esp_timer_get_time();
+    index_period_us = (int32_t)(now - last_index_us);
+    last_index_us = now;
 }
 
 void drive_init(void)
