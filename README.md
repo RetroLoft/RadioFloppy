@@ -95,7 +95,7 @@ Vervang `/dev/ttyUSB0` door de poort die hierboven is gevonden. Stoppen van de m
 
 **Firmware-update zonder USB:** de flash heeft twee app-partities. Na één keer flashen via USB
 (dat zet ook de partitietabel) kan een nieuwe firmware via WiFi worden geïnstalleerd: in de
-webpagina onder Settings → *Install a firmware update*, of met curl:
+webpagina onder Settings → *Or install a firmware file*, of met curl:
 
 ```sh
 curl -X POST -H 'Content-Type: application/octet-stream' \
@@ -104,6 +104,14 @@ curl -X POST -H 'Content-Type: application/octet-stream' \
 
 Een nieuwe versie die niet goed start (geen WiFi binnen 10 minuten, of een crash) wordt bij de
 volgende reset vervangen door de vorige. Zie `docs/API.md` → *Firmware update*.
+
+**Online updates:** RadioFloppy kijkt één keer per dag of er een nieuwere release staat op
+[GitHub](https://github.com/RetroLoft/RadioFloppy/releases). Is die er, dan toont de webpagina een
+melding; onder Settings staan de release-opmerkingen en een knop *Install*. Installeren gebeurt
+alleen na bevestiging. Een release maken: verhoog `PROJECT_VER` in `CMakeLists.txt`, commit, en
+push een tag `v<versie>` (`git tag v1.0.1 && git push origin v1.0.1`); GitHub bouwt de firmware
+(`.github/workflows/release.yml`) en zet `RadioFloppy.bin` bij de release. **Publiceer nooit een
+lokaal gebouwde `build/RadioFloppy.bin`**: daarin zitten de WiFi-gegevens uit je eigen `sdkconfig`.
 
 Verwachte uitvoer: de opstartmelding van RadioFloppy met de imagebibliotheek, de actieve disk
 en het IP-adres.

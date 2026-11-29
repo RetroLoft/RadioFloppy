@@ -321,6 +321,25 @@ def main():
     check(r[1].get("partition") == fw_part and r[1].get("busy") is False,
           "still the same firmware, not busy")
 
+    print("online update check (GitHub; no install)")
+    r = call("GET", "/api/v1/system/update")
+    check(r[0] == 200 and r[1].get("status") in ("not_checked", "checking", "up_to_date",
+          "update_available", "no_release", "check_failed") and r[1].get("install", {}).get("state") == "idle",
+          "GET /system/update: status %s, no install running" % r[1].get("status"))
+    r = call("POST", "/api/v1/system/update/install", body={"version": "0.0.1"})
+    check(r[0] == 409 and err(r) == "NO_UPDATE", "install of a version that was not found: NO_UPDATE")
+    r = call("POST", "/api/v1/system/update/install", body={})
+    check(r[0] == 400, "install without a version: 400")
+    r = call("POST", "/api/v1/system/update/check", body={})
+    check(r[0] == 200 and r[1].get("status") == "checking", "check now: checking")
+    for _ in range(40):
+        time.sleep(1)
+        r = call("GET", "/api/v1/system/update")
+        if r[1].get("status") != "checking":
+            break
+    check(r[1].get("status") in ("up_to_date", "update_available", "no_release") and r[1].get("last_check"),
+          "check finished: %s (%s)" % (r[1].get("status"), r[1].get("message") or r[1].get("latest", {}).get("version")))
+
     print("upload to PSRAM")
     c, d = upload(rl, "Retroloft test.st", destination="psram")
     check(c[0] == 201 and d and d[0] == 200 and d[1]["active"], "PSRAM upload done and active")

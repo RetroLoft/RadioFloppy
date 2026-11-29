@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <strings.h>
 
 #include "freertos/FreeRTOS.h"
@@ -43,6 +44,7 @@
 #include "flux_stream.h"
 #include "drive_config.h"
 #include "drive_emu.h"
+#include "fw_online.h"
 #include "fw_update.h"
 #include "ext_flash.h"
 #include "machine.h"
@@ -1501,7 +1503,6 @@ static esp_err_t post_restart(httpd_req_t *req)
     return send_json(req, "202 Accepted", root);
 }
 
-/* Placeholder: online updates are not implemented yet. */
 /* ---- Debug: flux monitor (flux_monitor.h) -------------------------------------- */
 
 static cJSON *flux_monitor_json(void)
@@ -1723,14 +1724,114 @@ static esp_err_t put_debug_pin2(httpd_req_t *req)
     return send_json(req, "200 OK", pin2_json());
 }
 
+static const char *const fwo_status_names[] = {
+    "not_checked", "checking", "up_to_date", "update_available", "no_release", "check_failed",
+};
+static const char *const fwo_install_names[] = { "idle", "downloading", "restarting", "failed" };
+
+/* GET /api/v1/system/update: what the online check (GitHub Releases) found. */
 static esp_err_t get_update(httpd_req_t *req)
 {
+    fw_online_info_t *fip = heap_caps_malloc(sizeof(*fip), MALLOC_CAP_SPIRAM);
+    if (!fip) {
+        return send_error(req, HTTP_500, "INSUFFICIENT_MEMORY", "no memory");
+    }
+    fw_online_get_info(fip);
+#define fi (*fip)
+
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "current", esp_app_get_description()->version);
-    cJSON_AddStringToObject(root, "status", "not_available");
-    cJSON_AddBoolToObject(root, "update_available", false);
-    cJSON_AddStringToObject(root, "message", "Online update checks are not available yet.");
+    cJSON_AddStringToObject(root, "status", fwo_status_names[fi.status]);
+    cJSON_AddBoolToObject(root, "update_available", fi.status == FWO_UPDATE_AVAILABLE);
+    cJSON_AddStringToObject(root, "message", fi.message);
+    cJSON_AddStringToObject(root, "source", "github.com/" FW_ONLINE_REPO);
+    if (fi.last_check > 0) {
+        char iso[24];
+        time_t t = (time_t)fi.last_check;
+        struct tm tm;
+        gmtime_r(&t, &tm);
+        strftime(iso, sizeof(iso), "%Y-%m-%dT%H:%M:%SZ", &tm);
+        cJSON_AddStringToObject(root, "last_check", iso);
+    } else {
+        cJSON_AddNullToObject(root, "last_check");
+    }
+    if (fi.have_release) {
+        cJSON *l = cJSON_AddObjectToObject(root, "latest");
+        cJSON_AddStringToObject(l, "version", fi.version);
+        cJSON_AddStringToObject(l, "name", fi.name);
+        cJSON_AddStringToObject(l, "notes", fi.notes);
+        cJSON_AddStringToObject(l, "url", fi.page_url);
+        cJSON_AddStringToObject(l, "published", fi.published);
+        cJSON_AddNumberToObject(l, "size", fi.size);
+    } else {
+        cJSON_AddNullToObject(root, "latest");
+    }
+    cJSON *in = cJSON_AddObjectToObject(root, "install");
+    cJSON_AddStringToObject(in, "state", fwo_install_names[fi.install]);
+    cJSON_AddNumberToObject(in, "received", fi.received);
+    cJSON_AddNumberToObject(in, "total", fi.total);
+    cJSON_AddStringToObject(in, "error", fi.install_error);
+#undef fi
+    free(fip);
     return send_json(req, "200 OK", root);
+}
+
+/* POST /api/v1/system/update/check {}: check GitHub now (not waiting for the day). */
+static esp_err_t post_update_check(httpd_req_t *req)
+{
+    if (!authorized(req)) {
+        return ESP_OK;
+    }
+    cJSON *body = read_json(req);
+    if (!body) {
+        return ESP_OK;
+    }
+    cJSON_Delete(body);
+    if (fw_online_check_now() != ESP_OK) {
+        return send_error(req, HTTP_409, "UPDATE_BUSY", "online checks are not running, or an "
+                          "update is being installed");
+    }
+    return get_update(req) == ESP_OK ? ESP_OK : ESP_FAIL;
+}
+
+/* POST /api/v1/system/update/install {"version": "1.2.3"}: download the
+ * release that was found and install it; the device restarts. */
+static esp_err_t post_update_install(httpd_req_t *req)
+{
+    if (!authorized(req)) {
+        return ESP_OK;
+    }
+    cJSON *body = read_json(req);
+    if (!body) {
+        return ESP_OK;
+    }
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(body, "version");
+    char version[32] = "";
+    if (cJSON_IsString(v)) {
+        snprintf(version, sizeof(version), "%s", v->valuestring);
+    }
+    cJSON_Delete(body);
+    if (!version[0]) {
+        return send_error(req, HTTP_400, "INVALID_REQUEST", "\"version\" missing");
+    }
+    fw_update_info_t fu;
+    fw_update_get_info(&fu);
+    if (!fu.next) {
+        return send_error(req, HTTP_409, "UPDATE_NOT_SUPPORTED", "no second app partition: "
+                          "flash this firmware once over USB first");
+    }
+    esp_err_t err = fw_online_install(version);
+    if (err == ESP_ERR_NOT_FOUND) {
+        return send_error(req, HTTP_409, "NO_UPDATE", "version %s is not the update that was "
+                          "found (check again)", version);
+    }
+    if (err != ESP_OK) {
+        return send_error(req, HTTP_409, "UPDATE_BUSY", "a firmware update is already running");
+    }
+    printf("API: online update to %s requested\n", version);
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "installing", version);
+    return send_json(req, "202 Accepted", root);
 }
 
 /* ---- Shared with the setup page server --------------------------------------- */
@@ -1777,7 +1878,7 @@ esp_err_t api_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.core_id = 1;                    /* away from the floppy ISRs */
     cfg.stack_size = 8192;
-    cfg.max_uri_handlers = 28;
+    cfg.max_uri_handlers = 32;
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.recv_wait_timeout = 10;
     cfg.send_wait_timeout = 10;
@@ -1806,6 +1907,8 @@ esp_err_t api_start(void)
         { .uri = "/api/v1/settings",  .method = HTTP_PUT,    .handler = put_settings },
         { .uri = "/api/v1/system/restart", .method = HTTP_POST, .handler = post_restart },
         { .uri = "/api/v1/system/update",  .method = HTTP_GET,  .handler = get_update },
+        { .uri = "/api/v1/system/update/check", .method = HTTP_POST, .handler = post_update_check },
+        { .uri = "/api/v1/system/update/install", .method = HTTP_POST, .handler = post_update_install },
         { .uri = "/api/v1/debug/flux", .method = HTTP_GET, .handler = get_debug_flux },
         { .uri = "/api/v1/debug/flux", .method = HTTP_PUT, .handler = put_debug_flux },
         { .uri = "/api/v1/firmware", .method = HTTP_GET, .handler = get_firmware },

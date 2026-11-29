@@ -271,8 +271,40 @@ started from the other partition; a test build that aborts at start-up
 was installed, crashed once and the bootloader went back to the previous
 firmware by itself (about 6 s, settings and disk intact).
 
-Next steps the user wants: the update in the web page (Settings), and
-from the SD card.
+Web page (2026-11-29): Settings → Firmware shows the partition and has a
+form to install a `RadioFloppy.bin` file (progress, waits for the restart).
+
+### Online updates from GitHub Releases (2026-11-29)
+
+The user wants RadioFloppy to find updates itself: `main/fw_online.c`
+reads `api.github.com/repos/RetroLoft/RadioFloppy/releases/latest` over
+HTTPS (ESP-IDF certificate bundle), at most once a day (SNTP time; the
+last result is a blob in NVS namespace `fw_online`, so a restart neither
+checks again nor forgets the banner), first a minute after WiFi is up,
+and on *Check now*. A newer tag shows a banner on the home page and the
+notes plus *Install* under Settings; the device downloads the asset
+`RadioFloppy.bin` (redirects to GitHub's download host) through
+`fw_update.c`. API: `GET /system/update`, `POST /system/update/check`,
+`POST /system/update/install` (docs/API.md). Version compare:
+`fw_version.c` (host test).
+
+- **Internal RAM is tight.** Linking mbedTLS moved the heap enough that
+  the WDATA receiver's 32 KiB DMA buffer (one piece, internal) no longer
+  fitted at `disk_write_init` (disks stayed write-protected, "write
+  receiver not available"). Even before, the largest block was only
+  about 32 KiB. Fix: `disk_write_reserve()` takes the buffer at the
+  start, before WiFi. TLS buffers go to PSRAM
+  (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`), the module's state too. The
+  boot log line "Write: receiver …" shows the internal DMA RAM left.
+- **Releases** are built by GitHub Actions on a tag `v<PROJECT_VER>`
+  from `sdkconfig.defaults` only. A local `build/RadioFloppy.bin`
+  contains the WiFi SSID and password of the local `sdkconfig` (checked:
+  they are in the binary) and must never be published.
+- Tested: the check reaches GitHub ("no firmware release published yet"),
+  the daily limit holds across a restart, the page with a faked update.
+  Not tested yet: a real release (download and install from GitHub).
+
+Next steps the user wants: update from the SD card.
 
 ## Working with this user
 

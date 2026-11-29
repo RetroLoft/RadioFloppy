@@ -36,6 +36,7 @@
 #include "machine.h"
 #include "settings.h"
 #include "setup_mode.h"
+#include "fw_online.h"
 #include "leds.h"
 #include "sd_card.h"
 #include "step_sound.h"
@@ -329,6 +330,7 @@ static void run_without_emulation(const machine_profile_t *mp)
     disk_switch_set_enabled(false);
     if (wifi) {
         api_start();
+        fw_online_start();          /* GitHub release check, at most once a day */
     }
     buttons_start();
     printf("Ready (no floppy emulation). Choose Atari 16-bit under Settings.\n\n");
@@ -360,6 +362,7 @@ void floppy_emu_run(void)
     printf(" Read-only drive %s (%s)\n", EMU_DRIVE_NAME, EMU_SELECT_NAME);
     printf("========================================\n\n");
 
+    disk_write_reserve();           /* its DMA buffer before WiFi splits up the internal RAM */
     sd_card_init();                 /* before the start-up disk: it may be on the card */
     if (disk_image_init() != ESP_OK) {
         printf("Disk buffers not available - emulator stays disabled.\n");
@@ -407,6 +410,7 @@ void floppy_emu_run(void)
     disk_write_init();              /* WDATA receiver; disks start write-protected */
     if (wifi) {
         api_start();
+        fw_online_start();          /* GitHub release check, at most once a day */
     }
     buttons_start();
     printf("Ready.\n\n");

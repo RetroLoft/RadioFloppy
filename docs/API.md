@@ -39,9 +39,13 @@ the device itself, uses only this API and needs no internet access:
   and a delete button per file and folder.
 - **Admin access** — only shown when the device has a token; it is kept only in the open page.
 - **Settings** (gear icon, top right, `/#settings`) — connected computer, host name, floppy drive (A:/B:), buzzer on/off, front panel LEDs, SD card root directory, WiFi status,
-  firmware version and partition, and **Install a firmware update**: choose
-  `RadioFloppy.bin`, the page sends it to `POST /api/v1/firmware` with a progress
-  bar, waits for the restart and shows the version that runs afterwards.
+  firmware version and partition, the online update state (`GET /system/update`)
+  with *Check now* and, when a newer release exists, its notes and an *Install*
+  button (download progress, waits for the restart), and **Or install a firmware
+  file**: choose `RadioFloppy.bin`, the page sends it to `POST /api/v1/firmware`
+  with a progress bar, waits for the restart and shows the version that runs
+  afterwards. The home page shows a banner when an update is available
+  (`GET /system/update` every 30 min).
 
 The page polls `GET /current` every 3 s and the SD card folder every 15 s
 (and after changes), one request at a time, and pauses while it uploads
@@ -235,7 +239,9 @@ web page asks for the token.
 | `GET /api/v1/settings`          |       | Device settings, WiFi and firmware          |
 | `PUT /api/v1/settings`          | (yes) | Change settings                             |
 | `POST /api/v1/system/restart`   | (yes) | Restart the device                          |
-| `GET /api/v1/system/update`     |       | Check for firmware updates (placeholder)    |
+| `GET /api/v1/system/update`     |       | Online update check (GitHub Releases)       |
+| `POST /api/v1/system/update/check` | (yes) | Check GitHub now                         |
+| `POST /api/v1/system/update/install` | (yes) | Download and install the found update  |
 | `GET /api/v1/firmware`          |       | Running firmware and update state           |
 | `POST /api/v1/firmware`         | (yes) | Install a firmware image, then restart      |
 | `GET /api/v1/debug/flux`        |       | Flux monitor results (debug)                |
@@ -632,14 +638,62 @@ Answer: the settings as with `GET`. The WiFi network is changed in
 Body `{}`. Answers `202 {"restarting": true}` and restarts about 1 s
 later. The Atari loses drive B: for a few seconds; a PSRAM image is gone.
 
-### `GET /api/v1/system/update`
+### Online updates (GitHub Releases)
 
-Placeholder for online updates; always answers:
+RadioFloppy looks for a newer firmware in the releases of
+[RetroLoft/RadioFloppy](https://github.com/RetroLoft/RadioFloppy/releases):
+the latest release's tag (`v1.2.3`) against the running version, and its
+asset `RadioFloppy.bin` as the image. Automatically at most once a day
+(the first time a minute after WiFi is up; the time comes from NTP, the
+last result is kept across restarts), or when asked. Installing only
+happens when asked. Outgoing connections: `api.github.com`, GitHub's
+download hosts and `pool.ntp.org`.
+
+`GET /api/v1/system/update`:
 
 ```json
-{ "current": "1.0.0", "status": "not_available", "update_available": false,
-  "message": "Online update checks are not available yet." }
+{ "current": "1.0.0", "status": "update_available", "update_available": true,
+  "message": "", "source": "github.com/RetroLoft/RadioFloppy",
+  "last_check": "2026-11-29T20:59:21Z",
+  "latest": { "version": "1.0.1", "name": "RadioFloppy 1.0.1", "notes": "…",
+              "url": "https://github.com/RetroLoft/RadioFloppy/releases/tag/v1.0.1",
+              "published": "2026-11-30T10:00:00Z", "size": 1335888 },
+  "install": { "state": "idle", "received": 0, "total": 0, "error": "" } }
 ```
+
+| `status` | Meaning |
+| --- | --- |
+| `not_checked` | No check yet (and none remembered) |
+| `checking` | A check is running |
+| `up_to_date` | The latest release is not newer |
+| `update_available` | `latest` is newer than `current` |
+| `no_release` | No release, or the latest has no version tag or no `RadioFloppy.bin` (`message` says which) |
+| `check_failed` | GitHub could not be reached (`message`); tried again after an hour. `latest` is what an earlier check found |
+
+`latest` is null until a release was found; `notes` (Markdown) is cut
+off at about 1000 bytes. `install.state`: `idle`, `downloading`
+(`received` of `total` bytes), `restarting` (installed), `failed`
+(`error`).
+
+`POST /api/v1/system/update/check` `{}` — check now, regardless of the
+daily limit. Answers `200` with the state above (`status: "checking"`);
+poll `GET` until it changes (a few seconds). `409 UPDATE_BUSY` while an
+update is installed.
+
+`POST /api/v1/system/update/install` `{"version": "1.0.1"}` — download
+the update that was found and install it the same way as `POST
+/api/v1/firmware` (written sectors saved first, same checks, same
+rollback). Answers `202 {"installing": "1.0.1"}`; poll `GET`:
+`install.state` goes to `restarting` and the device restarts about 1.5 s
+later. Errors: `400 INVALID_REQUEST` (no version), `409 NO_UPDATE` (not
+the update that was found: check again), `409 UPDATE_BUSY`, `409
+UPDATE_NOT_SUPPORTED`. A failure during the download leaves the running
+firmware; `install.error` says why.
+
+**Releases** are built by GitHub (`.github/workflows/release.yml`) when a
+tag `v<PROJECT_VER>` is pushed, from `sdkconfig.defaults` only: a local
+`build/RadioFloppy.bin` contains the WiFi credentials of the local
+`sdkconfig` and must never be published.
 
 ### Firmware update
 

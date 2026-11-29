@@ -48,3 +48,7 @@ CONFIG_FATFS_MAX_LFN=255
 
 # The main task runs the start-up (settings, SD card mount, disk image).
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# TLS buffers (online update check) in PSRAM: the internal RAM is needed
+# for DMA (WDATA receiver, SPI).
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y

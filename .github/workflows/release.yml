@@ -1,0 +1,45 @@
+# Firmware release: push a tag v<PROJECT_VER> (CMakeLists.txt), e.g.
+#   git tag v1.0.1 && git push origin v1.0.1
+# GitHub builds the firmware from sdkconfig.defaults only (the git-ignored
+# sdkconfig with WiFi credentials never takes part) and publishes
+# build/RadioFloppy.bin as a release. RadioFloppy devices find it with their
+# daily update check (main/fw_online.c).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches PROJECT_VER
+        run: |
+          ver=$(sed -n 's/^set(PROJECT_VER "\(.*\)")/\1/p' CMakeLists.txt)
+          echo "PROJECT_VER $ver, tag $GITHUB_REF_NAME"
+          test "v$ver" = "$GITHUB_REF_NAME"
+          test ! -e sdkconfig
+
+      - name: Build
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.5
+          target: esp32s3
+          command: idf.py build
+
+      - name: No credentials in the image
+        run: |
+          grep -E '^CONFIG_RADIOFLOPPY_(WIFI_SSID|WIFI_PASSWORD|API_TOKEN)=""$' sdkconfig | wc -l | grep -qx 3
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/RadioFloppy.bin \
+            --title "RadioFloppy ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag

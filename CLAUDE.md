@@ -61,6 +61,13 @@ RADIOFLOPPY_HOST=<ip> python3 tests/api/api_test.py
 RADIOFLOPPY_HOST=<ip> python3 tests/web/ui_test.py   # websocket-client + Chrome
 ```
 
+Firmware releases (online updates, `main/fw_online.c`): bump `PROJECT_VER`
+in `CMakeLists.txt`, commit, push a tag `v<PROJECT_VER>`; GitHub Actions
+builds from `sdkconfig.defaults` and publishes `RadioFloppy.bin`. **Never
+upload a locally built `build/RadioFloppy.bin` anywhere**: it contains the
+WiFi credentials from the local `sdkconfig`. Creating a tag or release is
+public: only when the user asks.
+
 Windows laptop: ESP-IDF in `C:\Users\frank\esp\esp-idf`
 (`. C:\Users\frank\esp\esp-idf\export.ps1`, Python 3.12 and Git on PATH
 first), build dirs outside OneDrive (`-B C:\Users\frank\esp\build-radiofloppy`,

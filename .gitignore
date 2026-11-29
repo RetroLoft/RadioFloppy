@@ -37,3 +37,4 @@ hardware/**/~*.lck
 hardware/**/_autosave-*
 hardware/**/fp-info-cache
 hardware/**/*.kicad_prl
+tests/host/test_fw_version

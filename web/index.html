@@ -34,6 +34,8 @@
   .banner { padding: 10px 14px; border-radius: 8px; border: 1px solid; }
   .banner.err { background: var(--err-bg); border-color: var(--err); color: var(--err); }
   .banner.warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
+  .notes { white-space: pre-wrap; max-height: 200px; overflow: auto; margin: 8px 0; padding: 8px 10px;
+           border: 1px solid var(--line); border-radius: 6px; font: 13px/1.4 ui-monospace, monospace; }
   .banner.ok { background: var(--active-bg); border-color: var(--active); color: var(--active); }
   .hidden { display: none !important; }
   .current { display: grid; gap: 4px; }
@@ -115,6 +117,7 @@
 
 <div class="wrap">
   <div id="nomachine" class="banner warn hidden" role="status" style="margin-top:16px"></div>
+  <div id="fwnew" class="banner ok hidden" role="status" style="margin-top:16px"></div>
   <div id="offline" class="banner err hidden" role="alert">
     <strong>Connection lost.</strong> RadioFloppy cannot be reached; the information shown may be
     out of date. Reconnecting automatically…
@@ -295,9 +298,24 @@
       <dt>Version</dt><dd id="fw-ver">–</dd>
       <dt>ESP-IDF</dt><dd id="fw-idf">–</dd>
       <dt>Running from</dt><dd id="fw-part">–</dd>
+      <dt>Updates</dt><dd id="upd-state">–</dd>
     </dl>
-    <form id="fwform" autocomplete="off" style="margin-top:12px">
-      <label for="fwfile"><strong>Install a firmware update</strong></label>
+    <div id="upd-new" class="hidden" style="margin-top:12px">
+      <strong id="upd-title"></strong>
+      <a id="upd-link" class="small" target="_blank" rel="noopener">on GitHub</a>
+      <div id="upd-notes" class="notes small"></div>
+      <button type="button" id="updinstall">Install</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button type="button" id="updcheck" class="secondary">Check now</button>
+      <span id="updstage" class="small muted"></span>
+    </div>
+    <progress id="updprog" class="hidden" max="100" value="0"></progress>
+    <p class="small muted" style="margin:4px 0 0">RadioFloppy looks for a new release on
+      <a href="https://github.com/RetroLoft/RadioFloppy/releases" target="_blank" rel="noopener">GitHub</a>
+      once a day. Installing only happens when you ask for it.</p>
+    <form id="fwform" autocomplete="off" style="margin-top:16px">
+      <label for="fwfile"><strong>Or install a firmware file</strong></label>
       <div class="row">
         <input id="fwfile" type="file" accept=".bin" class="grow" aria-label="Choose a firmware .bin file">
         <button id="fwbtn" type="submit">Install</button>
@@ -428,6 +446,7 @@ const ERRORS = {
   FIRMWARE_TOO_LARGE: "This file is too large for a RadioFloppy firmware.",
   UPDATE_BUSY: "A firmware update is already running.",
   UPDATE_NOT_SUPPORTED: "This RadioFloppy cannot be updated over WiFi yet: flash this firmware once over USB.",
+  NO_UPDATE: "This update is not available any more. Check again.",
   UPDATE_FAILED: "The firmware update failed. The current firmware stays.",
   INVALID_HOSTNAME: "Invalid host name: use letters, digits and ‘-’ (not at the start or end), up to 32 characters.",
 };
@@ -633,11 +652,16 @@ async function refreshAll() {
 }
 
 let lastList = 0;
+let lastUpd = 0;
 async function pollLoop() {
   if (!S.busy) {
     try {
       await refreshCurrent();
       const now = Date.now();
+      if (now - lastUpd > POLL_UPDATE_MS && !S.fwBusy) {
+        lastUpd = now;
+        await refreshUpdate();
+      }
       if (now - lastList > POLL_LIST_MS) {
         lastList = now;
         await refreshSd();
@@ -1243,6 +1267,140 @@ $("restart").addEventListener("click", async () => {
 
 // ---- Firmware update ---------------------------------------------------------
 
+const POLL_UPDATE_MS = 30 * 60 * 1000;  // the device itself checks GitHub once a day
+
+function shortTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+}
+
+function renderUpdate(u) {
+  S.update = u;
+  const avail = u.status === "update_available" && u.latest;
+  const when = u.last_check ? " (checked " + shortTime(u.last_check) + ")" : "";
+  const latest = u.latest ? u.latest.version : "";
+  $("upd-state").textContent = {
+    not_checked: "Not checked yet",
+    checking: "Checking GitHub…",
+    up_to_date: "Up to date" + (latest ? ", latest release " + latest : "") + when,
+    update_available: "Version " + latest + " is available" + when,
+    no_release: "No firmware release published yet" + when,
+    check_failed: "Check failed: " + (u.message || "no answer") + when,
+  }[u.status] || u.status;
+  $("upd-new").classList.toggle("hidden", !avail);
+  $("fwnew").classList.toggle("hidden", !avail);
+  if (avail) {
+    const l = u.latest;
+    $("upd-title").textContent = "RadioFloppy " + l.version + (l.name && l.name !== "v" + l.version &&
+      l.name !== l.version ? " — " + l.name : "") + (l.published ? " (" + l.published.slice(0, 10) + ")" : "");
+    $("upd-link").href = l.url || "https://github.com/RetroLoft/RadioFloppy/releases";
+    $("upd-notes").textContent = l.notes || "No release notes.";
+    $("upd-notes").classList.toggle("hidden", false);
+    $("updinstall").textContent = "Install " + l.version;
+    $("fwnew").innerHTML = "<strong>New firmware " + esc(l.version) + " is available.</strong> " +
+      'Install it under <a href="#settings">Settings</a>.';
+  }
+  const locked = S.authRequired && !S.token;
+  $("updinstall").disabled = locked || S.fwBusy;
+  $("updcheck").disabled = locked || S.fwBusy || u.status === "checking";
+}
+
+async function refreshUpdate() {
+  try {
+    const r = await api("GET", "/api/v1/system/update");
+    if (r.status === 200 && r.data) renderUpdate(r.data);
+    return r.data;
+  } catch (e) {
+    return null;
+  }
+}
+
+function updStage(text, progress) {
+  $("updstage").textContent = text;
+  const p = $("updprog");
+  if (progress === undefined) {
+    p.classList.add("hidden");
+  } else {
+    p.classList.remove("hidden");
+    if (progress === null) p.removeAttribute("value"); else p.value = progress;
+  }
+}
+
+$("updcheck").addEventListener("click", async () => {
+  try {
+    const r = await api("POST", "/api/v1/system/update/check", {}, 12000, true);
+    if (r.status !== 200) { showSetMsg("err", errorText(r.data, r.status).text); return; }
+    renderUpdate(r.data);
+    for (let i = 0; i < 40; i++) {
+      await new Promise((ok) => setTimeout(ok, 1000));
+      const u = await refreshUpdate();
+      if (u && u.status !== "checking") break;
+    }
+  } catch (e) {
+    showSetMsg("err", "RadioFloppy cannot be reached.");
+  }
+});
+
+$("updinstall").addEventListener("click", async () => {
+  const l = S.update && S.update.latest;
+  if (!l) return;
+  if (!confirm("Download firmware " + l.version + " from GitHub, install it and restart RadioFloppy? " +
+               "The Atari loses the floppy drive for a few seconds; don't use the drive during the update.")) return;
+  S.fwBusy = true;
+  $("updinstall").disabled = $("updcheck").disabled = $("fwbtn").disabled = true;
+  showSetMsg("", "");
+  let restarting = false;
+  try {
+    const r = await api("POST", "/api/v1/system/update/install", { version: l.version }, 12000, true);
+    if (r.status !== 202) {
+      showSetMsg("err", errorText(r.data, r.status).text);
+      return;
+    }
+    updStage("Downloading…", 0);
+    for (let i = 0; i < 300; i++) {
+      await new Promise((ok) => setTimeout(ok, 1000));
+      let u = null;
+      try {
+        const g = await api("GET", "/api/v1/system/update", undefined, 4000);
+        u = g.status === 200 ? g.data : null;
+      } catch (e) {
+        if ($("updprog").value >= 99) { restarting = true; break; }   // gone right after the download
+        continue;
+      }
+      if (!u) continue;
+      const st = u.install;
+      if (st.state === "downloading") {
+        const pct = st.total ? st.received * 100 / st.total : 0;
+        updStage("Downloading and installing… " + Math.round(pct) + "%", pct);
+      } else if (st.state === "restarting") {
+        restarting = true;
+        break;
+      } else if (st.state === "failed") {
+        updStage("");
+        showSetMsg("err", "The update failed: " + st.error + ". The current firmware stays.");
+        return;
+      }
+    }
+    if (restarting) {
+      updStage("Installed " + l.version + ". RadioFloppy is restarting…", null);
+      await fwWaitRestart(l.version);
+      updStage("");
+      refreshUpdate();
+    } else {
+      updStage("");
+      showSetMsg("err", "The update does not finish. Reload this page in a minute.");
+    }
+  } catch (e) {
+    updStage("");
+    showSetMsg("err", "RadioFloppy cannot be reached.");
+  } finally {
+    S.fwBusy = false;
+    const locked = S.authRequired && !S.token;
+    $("updinstall").disabled = $("updcheck").disabled = $("fwbtn").disabled = locked;
+  }
+});
+
 const FW_MAX = 4 * 1024 * 1024;         // the app partition (partitions.csv)
 
 function fwStage(text, progress) {
@@ -1321,6 +1479,7 @@ function route() {
     $("gear").setAttribute("aria-current", "page");
     showSetMsg("", "");
     refreshSettings();
+    refreshUpdate();
   } else {
     $("gear").removeAttribute("aria-current");
   }
@@ -1348,6 +1507,8 @@ updateUploadForm();
     await refreshStatus();
     await refreshAll();
     lastList = Date.now();
+    await refreshUpdate();
+    lastUpd = Date.now();
   } catch (e) {
     setOnline(false);
   }
