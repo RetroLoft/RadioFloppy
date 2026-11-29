@@ -94,7 +94,8 @@ Vervang `/dev/ttyUSB0` door de poort die hierboven is gevonden. Stoppen van de m
 `Ctrl+]`.
 
 **Firmware-update zonder USB:** de flash heeft twee app-partities. Na één keer flashen via USB
-(dat zet ook de partitietabel) kan een nieuwe firmware via WiFi worden geïnstalleerd:
+(dat zet ook de partitietabel) kan een nieuwe firmware via WiFi worden geïnstalleerd: in de
+webpagina onder Settings → *Install a firmware update*, of met curl:
 
 ```sh
 curl -X POST -H 'Content-Type: application/octet-stream' \

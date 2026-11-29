@@ -39,7 +39,9 @@ the device itself, uses only this API and needs no internet access:
   and a delete button per file and folder.
 - **Admin access** — only shown when the device has a token; it is kept only in the open page.
 - **Settings** (gear icon, top right, `/#settings`) — connected computer, host name, floppy drive (A:/B:), buzzer on/off, front panel LEDs, SD card root directory, WiFi status,
-  firmware version and a *Check for updates* button (not functional yet).
+  firmware version and partition, and **Install a firmware update**: choose
+  `RadioFloppy.bin`, the page sends it to `POST /api/v1/firmware` with a progress
+  bar, waits for the restart and shows the version that runs afterwards.
 
 The page polls `GET /current` every 3 s and the SD card folder every 15 s
 (and after changes), one request at a time, and pauses while it uploads

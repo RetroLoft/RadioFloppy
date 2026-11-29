@@ -353,6 +353,29 @@ def main():
               "non-empty folder deleted after two confirmations")
         check(api("GET", "/api/v1/sd/files" + q(T))[0] == 404, "gone on the card")
 
+        print("firmware update form (refusals only: a real update restarts the device)")
+        notfw = os.path.join(tmp, "notfirmware.bin")
+        open(notfw, "wb").write(os.urandom(4096))
+        fakefw = os.path.join(tmp, "fake.bin")
+        open(fakefw, "wb").write(b"\xe9" + os.urandom(200000))
+        b.js("location.hash = '#settings'")
+        check(b.wait("document.getElementById('fw-part').textContent.startsWith('ota_')"),
+              "settings show the running partition")
+        b.set_file(notfw, "#fwfile")
+        b.js("document.getElementById('fwbtn').click()")
+        check(b.wait("document.getElementById('setmsg').textContent.includes('not a valid RadioFloppy firmware')"),
+              "random file refused in the page")
+        b.set_file(fakefw, "#fwfile")
+        b.dialog_answer = True
+        b.js("document.getElementById('fwbtn').click()")
+        check(b.wait("document.getElementById('setmsg').className.includes('err') && "
+                     "!S.fwBusy && document.getElementById('setmsg').textContent.length > 0", 60),
+              "fake image sent and refused by the device: " + str(b.js("document.getElementById('setmsg').textContent")))
+        fw = api("GET", "/api/v1/firmware")[1]
+        check(not fw["busy"] and fw["confirmed"], "device: no update running, firmware unchanged")
+        b.js("location.hash = ''")
+        b.pump(1)
+
         print("phone screen")
         b.cmd("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=2, mobile=True)
         b.pump(1)

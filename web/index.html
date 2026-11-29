@@ -294,11 +294,24 @@
     <dl class="kv">
       <dt>Version</dt><dd id="fw-ver">–</dd>
       <dt>ESP-IDF</dt><dd id="fw-idf">–</dd>
+      <dt>Running from</dt><dd id="fw-part">–</dd>
     </dl>
-    <div class="row" style="margin-top:12px">
-      <button type="button" id="updcheck" class="secondary">Check for updates</button>
-      <span id="updresult" class="small muted"></span>
-    </div>
+    <form id="fwform" autocomplete="off" style="margin-top:12px">
+      <label for="fwfile"><strong>Install a firmware update</strong></label>
+      <div class="row">
+        <input id="fwfile" type="file" accept=".bin" class="grow" aria-label="Choose a firmware .bin file">
+        <button id="fwbtn" type="submit">Install</button>
+      </div>
+      <p id="fwinfo" class="small muted" style="margin:0">
+        The RadioFloppy firmware file (<span class="code">RadioFloppy.bin</span>). It is checked before
+        it is installed; a wrong file changes nothing. RadioFloppy then restarts. If the new firmware
+        does not get WiFi working, the previous one returns at the next restart.
+        Don't use the floppy drive during the update.</p>
+      <div class="row">
+        <span id="fwstage" class="small muted"></span>
+      </div>
+      <progress id="fwprog" class="hidden" max="100" value="0"></progress>
+    </form>
   </section>
 </main>
 
@@ -312,6 +325,8 @@ const S = {
   authRequired: false,  // from /status: a token is configured on the device
   current: null,        // last /current answer
   busy: false,          // own load or upload in progress: no polling
+  fwBusy: false,        // a firmware update is being sent or installed
+  fwSupported: true,    // from /settings: the device has a second app partition
   online: null,
   drive: "B:",          // drive letter RadioFloppy answers as (from /status)
   driveDirty: false,    // settings: drive choice changed, not saved yet
@@ -409,6 +424,11 @@ const ERRORS = {
   INVALID_DRIVE_SELECT: "Choose drive A: (DS0) or B: (DS1).",
   INVALID_MACHINE: "Choose one of the listed computers.",
   MACHINE_NOT_SUPPORTED: "The floppy drive is switched off: support for the selected computer is not available yet. Choose Atari 16-bit under Settings.",
+  INVALID_FIRMWARE: "This is not a valid RadioFloppy firmware file. Nothing was changed.",
+  FIRMWARE_TOO_LARGE: "This file is too large for a RadioFloppy firmware.",
+  UPDATE_BUSY: "A firmware update is already running.",
+  UPDATE_NOT_SUPPORTED: "This RadioFloppy cannot be updated over WiFi yet: flash this firmware once over USB.",
+  UPDATE_FAILED: "The firmware update failed. The current firmware stays.",
   INVALID_HOSTNAME: "Invalid host name: use letters, digits and ‘-’ (not at the start or end), up to 32 characters.",
 };
 
@@ -708,17 +728,17 @@ function setStage(text, progress) {
 }
 
 // PUT the file with XMLHttpRequest (upload progress); resolves {status, data}.
-function putFile(url, file, stage = setStage) {
+function putFile(url, file, stage = setStage, method = "PUT", after = "Checking and storing…") {
   return queued(() => new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open("PUT", url);
+    x.open(method, url);
     if (S.token) x.setRequestHeader("Authorization", "Bearer " + S.token);
     x.setRequestHeader("Content-Type", "application/octet-stream");
     x.timeout = 120000;
     x.upload.onprogress = (e) => {
       if (e.lengthComputable) stage("Sending file… " + Math.round(e.loaded * 100 / e.total) + "%", e.loaded * 100 / e.total);
     };
-    x.upload.onload = () => stage("Checking and storing…", null);
+    x.upload.onload = () => stage(after, null);
     x.onload = () => {
       let data = null;
       try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
@@ -1072,6 +1092,9 @@ function renderSettings(d) {
   $("w-mac").textContent = d.wifi.mac || "–";
   $("fw-ver").textContent = d.firmware.version;
   $("fw-idf").textContent = d.firmware.idf;
+  $("fw-part").textContent = (d.firmware.partition || "–") +
+    (d.firmware.confirmed === false ? " (new, not confirmed yet)" : "");
+  S.fwSupported = d.firmware.update_supported !== false;
   $("restartbox").classList.toggle("hidden", !d.restart_required);
   if (!S.driveDirty) {
     document.querySelectorAll("input[name=ds]").forEach((r) => { r.checked = r.value === d.drive_select; });
@@ -1100,6 +1123,7 @@ function renderSettings(d) {
   $("connsave").disabled = locked;
   $("buzzer").disabled = locked;
   $("restart").disabled = locked;
+  $("fwbtn").disabled = locked || S.fwBusy;
 }
 
 async function refreshSettings() {
@@ -1217,13 +1241,75 @@ $("restart").addEventListener("click", async () => {
   }
 });
 
-$("updcheck").addEventListener("click", async () => {
-  $("updresult").textContent = "Checking…";
+// ---- Firmware update ---------------------------------------------------------
+
+const FW_MAX = 4 * 1024 * 1024;         // the app partition (partitions.csv)
+
+function fwStage(text, progress) {
+  $("fwstage").textContent = text;
+  const p = $("fwprog");
+  if (progress === undefined) {
+    p.classList.add("hidden");
+  } else {
+    p.classList.remove("hidden");
+    if (progress === null) p.removeAttribute("value"); else p.value = progress;
+  }
+}
+
+// After the restart: wait until RadioFloppy answers again and show the version.
+async function fwWaitRestart(version) {
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      const r = await api("GET", "/api/v1/firmware", undefined, 3000);
+      if (r.status === 200 && r.data) {
+        fwStage("");
+        const ok = r.data.version === version;
+        showSetMsg(ok ? "ok" : "warn", ok
+          ? "Firmware " + version + " is running."
+          : "RadioFloppy is back, but runs " + r.data.version + " instead of " + version +
+            ": the new firmware did not start, the previous one returned.");
+        refreshSettings();
+        return;
+      }
+    } catch (e) { /* still restarting */ }
+  }
+  fwStage("");
+  showSetMsg("err", "RadioFloppy does not answer after the update. Check its display, or reload this page in a minute.");
+}
+
+$("fwform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const file = $("fwfile").files[0];
+  if (!file) { showSetMsg("err", "Choose a firmware file first."); return; }
+  if (!S.fwSupported) { showSetMsg("err", ERRORS.UPDATE_NOT_SUPPORTED); return; }
+  if (file.size > FW_MAX) { showSetMsg("err", ERRORS.FIRMWARE_TOO_LARGE); return; }
+  const head = new Uint8Array(await file.slice(0, 1).arrayBuffer());
+  if (file.size < 1024 || head[0] !== 0xE9) {         // ESP app image magic byte
+    showSetMsg("err", ERRORS.INVALID_FIRMWARE);
+    return;
+  }
+  if (!confirm("Install " + file.name + " and restart RadioFloppy? The Atari loses the floppy drive for a few seconds.")) return;
+  S.fwBusy = true;
+  $("fwbtn").disabled = true;
+  showSetMsg("", "");
   try {
-    const r = await api("GET", "/api/v1/system/update");
-    $("updresult").textContent = r.data && r.data.message ? r.data.message : "Check failed.";
+    const r = await putFile("/api/v1/firmware", file, fwStage, "POST", "Checking and installing…");
+    if (r.status === 200 && r.data) {
+      fwStage("Installed " + r.data.installed + ". RadioFloppy is restarting…", null);
+      $("fwfile").value = "";
+      await fwWaitRestart(r.data.installed);
+    } else {
+      fwStage("");
+      showSetMsg("err", errorText(r.data, r.status, r.data && r.data.error &&
+                                  r.data.error.code === "INVALID_FIRMWARE").text);
+    }
   } catch (e) {
-    $("updresult").textContent = "RadioFloppy cannot be reached.";
+    fwStage("");
+    showSetMsg("err", "The connection was lost during the update. The current firmware stays; try again.");
+  } finally {
+    S.fwBusy = false;
+    $("fwbtn").disabled = S.authRequired && !S.token;
   }
 });
 
@@ -1234,7 +1320,6 @@ function route() {
   if (settings) {
     $("gear").setAttribute("aria-current", "page");
     showSetMsg("", "");
-    $("updresult").textContent = "";
     refreshSettings();
   } else {
     $("gear").removeAttribute("aria-current");
