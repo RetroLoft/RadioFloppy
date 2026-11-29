@@ -1,5 +1,9 @@
-# Name,   Type, SubType, Offset,  Size,  Flags
-# 4 MB application partition: the test floppy image is embedded in the app.
-nvs,      data, nvs,     0x9000,  0x6000,
-phy_init, data, phy,     0xf000,  0x1000,
-factory,  app,  factory, 0x10000, 4M,
+# Name,   Type, SubType, Offset,   Size,   Flags
+# Two 4 MB app partitions for firmware updates (OTA, main/fw_update.h): the
+# firmware runs from one, an update is written into the other. nvs and
+# phy_init keep their offsets. Changing this table needs one USB flash.
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+otadata,  data, ota,     0x10000,  0x2000,
+ota_0,    app,  ota_0,   0x20000,  4M,
+ota_1,    app,  ota_1,   0x420000, 4M,

@@ -305,6 +305,22 @@ def main():
           "aborted after 100000 bytes: UPLOAD_INCOMPLETE")
     check(current() == before, "active disk unchanged by the aborted upload")
 
+    print("firmware update (no install: that restarts the device)")
+    r = call("GET", "/api/v1/firmware")
+    fw_part = r[1].get("partition") if isinstance(r[1], dict) else None
+    check(r[0] == 200 and r[1].get("update_supported") is True and
+          r[1].get("partition") in ("ota_0", "ota_1") and r[1].get("busy") is False,
+          "GET /firmware: OTA partitions, not busy")
+    r = call("POST", "/api/v1/firmware", raw=bytes(range(256)) * 400)
+    check(r[0] == 422 and err(r) == "INVALID_FIRMWARE", "random data: INVALID_FIRMWARE")
+    r = call("POST", "/api/v1/firmware", raw=b"x" * 100)
+    check(r[0] == 400 and err(r) == "INVALID_FIRMWARE", "100 bytes: INVALID_FIRMWARE")
+    r = call("POST", "/api/v1/firmware", body={"x": 1})
+    check(r[0] == 415, "JSON body: 415")
+    r = call("GET", "/api/v1/firmware")
+    check(r[1].get("partition") == fw_part and r[1].get("busy") is False,
+          "still the same firmware, not busy")
+
     print("upload to PSRAM")
     c, d = upload(rl, "Retroloft test.st", destination="psram")
     check(c[0] == 201 and d and d[0] == 200 and d[1]["active"], "PSRAM upload done and active")

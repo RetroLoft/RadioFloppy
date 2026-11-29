@@ -31,6 +31,7 @@
 #include "drive_config.h"
 #include "drive_emu.h"
 #include "flux_stream.h"
+#include "fw_update.h"
 #include "oled.h"
 #include "machine.h"
 #include "settings.h"
@@ -335,6 +336,7 @@ static void run_without_emulation(const machine_profile_t *mp)
 
 void floppy_emu_run(void)
 {
+    fw_update_init();               /* which firmware runs; a new one must confirm itself */
     /* Settings first: without a WiFi network (or on request) the setup
      * page runs instead of the emulator. */
     settings_init();

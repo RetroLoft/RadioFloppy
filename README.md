@@ -93,5 +93,16 @@ idf.py -p /dev/ttyUSB0 flash monitor
 Vervang `/dev/ttyUSB0` door de poort die hierboven is gevonden. Stoppen van de monitor:
 `Ctrl+]`.
 
+**Firmware-update zonder USB:** de flash heeft twee app-partities. Na één keer flashen via USB
+(dat zet ook de partitietabel) kan een nieuwe firmware via WiFi worden geïnstalleerd:
+
+```sh
+curl -X POST -H 'Content-Type: application/octet-stream' \
+     --data-binary @build/RadioFloppy.bin http://<ip>/api/v1/firmware
+```
+
+Een nieuwe versie die niet goed start (geen WiFi binnen 10 minuten, of een crash) wordt bij de
+volgende reset vervangen door de vorige. Zie `docs/API.md` → *Firmware update*.
+
 Verwachte uitvoer: de opstartmelding van RadioFloppy met de imagebibliotheek, de actieve disk
 en het IP-adres.

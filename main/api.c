@@ -43,6 +43,7 @@
 #include "flux_stream.h"
 #include "drive_config.h"
 #include "drive_emu.h"
+#include "fw_update.h"
 #include "ext_flash.h"
 #include "machine.h"
 #include "sd_card.h"
@@ -1341,6 +1342,11 @@ static cJSON *settings_json(void)
     const esp_app_desc_t *app = esp_app_get_description();
     cJSON_AddStringToObject(fw, "version", app->version);
     cJSON_AddStringToObject(fw, "idf", app->idf_ver);
+    fw_update_info_t fi;
+    fw_update_get_info(&fi);
+    cJSON_AddStringToObject(fw, "partition", fi.running);
+    cJSON_AddBoolToObject(fw, "update_supported", fi.next != NULL);
+    cJSON_AddBoolToObject(fw, "confirmed", !fi.pending);
     return root;
 }
 
@@ -1456,6 +1462,20 @@ static esp_err_t put_settings(httpd_req_t *req)
     return send_json(req, "200 OK", settings_json());
 }
 
+/* Restart in a second, after the answer went out. */
+static esp_err_t schedule_restart(void)
+{
+    static esp_timer_handle_t timer;
+    const esp_timer_create_args_t t = { .callback = restart_cb, .name = "restart" };
+    if (!timer && esp_timer_create(&t, &timer) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    restart_pending = true;
+    esp_timer_stop(timer);
+    esp_timer_start_once(timer, 1000 * 1000);
+    return ESP_OK;
+}
+
 static esp_err_t post_restart(httpd_req_t *req)
 {
     if (!authorized(req)) {
@@ -1472,14 +1492,9 @@ static esp_err_t post_restart(httpd_req_t *req)
         return send_error(req, HTTP_409, "UNSAVED_CHANGES", "written sectors could not be saved; "
                           "not restarting (see the disk status)");
     }
-    static esp_timer_handle_t timer;
-    const esp_timer_create_args_t t = { .callback = restart_cb, .name = "restart" };
-    if (!timer && esp_timer_create(&t, &timer) != ESP_OK) {
+    if (schedule_restart() != ESP_OK) {
         return send_error(req, HTTP_500, "RESTART_FAILED", "restart could not be scheduled");
     }
-    restart_pending = true;
-    esp_timer_stop(timer);
-    esp_timer_start_once(timer, 1000 * 1000);   /* after this answer went out */
     printf("API: restart requested\n");
     cJSON *root = cJSON_CreateObject();
     cJSON_AddBoolToObject(root, "restarting", true);
@@ -1575,6 +1590,91 @@ static esp_err_t put_debug_flux(httpd_req_t *req)
                           "(see the device log)");
     }
     return send_json(req, "200 OK", flux_monitor_json());
+}
+
+/* ---- Firmware update ---------------------------------------------------------- */
+
+static cJSON *firmware_json(void)
+{
+    fw_update_info_t fi;
+    fw_update_get_info(&fi);
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "version", esp_app_get_description()->version);
+    cJSON_AddStringToObject(root, "partition", fi.running);
+    if (fi.next) {
+        cJSON_AddStringToObject(root, "next_partition", fi.next);
+    } else {
+        cJSON_AddNullToObject(root, "next_partition");
+    }
+    cJSON_AddBoolToObject(root, "update_supported", fi.next != NULL);
+    cJSON_AddBoolToObject(root, "confirmed", !fi.pending);
+    cJSON_AddBoolToObject(root, "busy", fi.busy);
+    return root;
+}
+
+/* GET /api/v1/firmware */
+static esp_err_t get_firmware(httpd_req_t *req)
+{
+    return send_json(req, "200 OK", firmware_json());
+}
+
+/* POST /api/v1/firmware: the app image (build/RadioFloppy.bin) as
+ * application/octet-stream. Installed, then the device restarts. */
+static esp_err_t post_firmware(httpd_req_t *req)
+{
+    static uint8_t chunk[4096];
+    char version[32], reason[96];
+
+    if (!authorized(req)) {
+        return ESP_OK;
+    }
+    if (!content_type_is(req, "application/octet-stream")) {
+        return ESP_OK;              /* error response already sent */
+    }
+    if (req->content_len < 1024) {
+        return send_error(req, HTTP_400, "INVALID_FIRMWARE", "no firmware image in the request");
+    }
+    /* Written sectors are saved before anything changes. */
+    if (disk_write_flush() != ESP_OK) {
+        return send_error(req, HTTP_409, "UNSAVED_CHANGES", "written sectors could not be saved; "
+                          "no update (see the disk status)");
+    }
+    esp_err_t err = fw_update_begin(req->content_len);
+    if (err == ESP_ERR_INVALID_STATE) {
+        return send_error(req, HTTP_409, "UPDATE_BUSY", "a firmware update is already running");
+    }
+    if (err == ESP_ERR_NOT_FOUND) {
+        return send_error(req, HTTP_409, "UPDATE_NOT_SUPPORTED", "no second app partition: "
+                          "flash this firmware once over USB first");
+    }
+    if (err == ESP_ERR_INVALID_SIZE) {
+        return send_error(req, HTTP_413, "FIRMWARE_TOO_LARGE", "%u bytes do not fit the app "
+                          "partition", (unsigned)req->content_len);
+    }
+    if (err != ESP_OK) {
+        return send_error(req, HTTP_500, "UPDATE_FAILED", "%s", esp_err_to_name(err));
+    }
+    for (size_t left = req->content_len; left > 0;) {
+        int n = httpd_req_recv(req, (char *)chunk, left < sizeof(chunk) ? left : sizeof(chunk));
+        if (n <= 0) {
+            fw_update_abort();      /* closed or timed out (recv_wait_timeout) */
+            return ESP_FAIL;
+        }
+        if ((err = fw_update_write(chunk, n)) != ESP_OK) {
+            fw_update_abort();
+            return send_error(req, HTTP_422, "INVALID_FIRMWARE", "not an ESP32-S3 app image (%s)",
+                              esp_err_to_name(err));
+        }
+        left -= n;
+    }
+    if (fw_update_end(version, reason) != ESP_OK) {
+        return send_error(req, HTTP_422, "INVALID_FIRMWARE", "%s", reason);
+    }
+    bool restarting = schedule_restart() == ESP_OK;
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "installed", version);
+    cJSON_AddBoolToObject(root, "restarting", restarting);
+    return send_json(req, "200 OK", root);
 }
 
 /* ---- Pin 2 test switch (HD on the Falcon) --------------------------------------- */
@@ -1708,6 +1808,8 @@ esp_err_t api_start(void)
         { .uri = "/api/v1/system/update",  .method = HTTP_GET,  .handler = get_update },
         { .uri = "/api/v1/debug/flux", .method = HTTP_GET, .handler = get_debug_flux },
         { .uri = "/api/v1/debug/flux", .method = HTTP_PUT, .handler = put_debug_flux },
+        { .uri = "/api/v1/firmware", .method = HTTP_GET, .handler = get_firmware },
+        { .uri = "/api/v1/firmware", .method = HTTP_POST, .handler = post_firmware },
         { .uri = "/api/v1/debug/pin2", .method = HTTP_GET, .handler = get_debug_pin2 },
         { .uri = "/api/v1/debug/pin2", .method = HTTP_PUT, .handler = put_debug_pin2 },
         { .uri = "/",                 .method = HTTP_GET,    .handler = get_index },

@@ -27,6 +27,7 @@
 #include "oled.h"
 #include "settings.h"
 #include "leds.h"
+#include "fw_update.h"
 #include "setup_mode.h"
 #include "step_sound.h"
 #include "wifi_net.h"
@@ -458,6 +459,7 @@ void setup_mode_run(void)
     snprintf(portal_url, sizeof(portal_url), "http://%s/", ap_ip);
     xTaskCreatePinnedToCore(dns_task, "dns", 3072, NULL, 4, NULL, 1);
     start_http();
+    fw_update_mark_valid();             /* setup works: a new firmware is kept */
 
     char l1[24], l3[24];
     snprintf(l1, sizeof(l1), "%.21s", ap_ssid);

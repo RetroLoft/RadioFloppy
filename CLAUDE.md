@@ -54,6 +54,8 @@ Linux PC (attic):
 ```sh
 . ~/esp/esp-idf/export.sh
 idf.py -p /dev/ttyACM0 build flash      # the DevKitC's UART port (CH343)
+curl -X POST -H 'Content-Type: application/octet-stream' \
+     --data-binary @build/RadioFloppy.bin http://<ip>/api/v1/firmware   # or over WiFi (OTA)
 tests/host/run.sh                        # host tests (gcc)
 RADIOFLOPPY_HOST=<ip> python3 tests/api/api_test.py
 RADIOFLOPPY_HOST=<ip> python3 tests/web/ui_test.py   # websocket-client + Chrome

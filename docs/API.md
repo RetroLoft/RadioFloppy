@@ -234,6 +234,8 @@ web page asks for the token.
 | `PUT /api/v1/settings`          | (yes) | Change settings                             |
 | `POST /api/v1/system/restart`   | (yes) | Restart the device                          |
 | `GET /api/v1/system/update`     |       | Check for firmware updates (placeholder)    |
+| `GET /api/v1/firmware`          |       | Running firmware and update state           |
+| `POST /api/v1/firmware`         | (yes) | Install a firmware image, then restart      |
 | `GET /api/v1/debug/flux`        |       | Flux monitor results (debug)                |
 | `PUT /api/v1/debug/flux`        | (yes) | Switch the flux monitor on/off, reset it    |
 | `GET /api/v1/debug/pin2`        |       | What J1 pin 2 does (debug)                  |
@@ -636,6 +638,55 @@ Placeholder for online updates; always answers:
 { "current": "1.0.0", "status": "not_available", "update_available": false,
   "message": "Online update checks are not available yet." }
 ```
+
+### Firmware update
+
+The flash has two app partitions (`ota_0`, `ota_1`). The firmware runs
+from one; an update is written into the other while everything keeps
+running, checked, and only then started. A board with the old partition
+table (one app partition) needs one USB flash of this firmware first
+(`idf.py flash` also writes the new table; settings and disks stay, they
+are on the SD card and the external flash).
+
+`POST /api/v1/firmware` with the app image (`build/RadioFloppy.bin`) as
+`application/octet-stream`, e.g.
+
+```sh
+curl -X POST -H 'Content-Type: application/octet-stream' \
+     --data-binary @build/RadioFloppy.bin http://$DEV/api/v1/firmware
+```
+
+Written sectors are saved first. The image must be a valid ESP32-S3 app
+(checksum and SHA-256) built as RadioFloppy (its project name);
+otherwise nothing changes. Answer `200 {"installed": "1.0.0", "restarting":
+true}`, and the device restarts about 1 s later with the new firmware (a
+1.1 MB image takes about 5 s in all). The computer should not use the
+drive during an update.
+
+**Rollback:** a new firmware runs once "on trial". It is kept as soon as
+WiFi connects, setup mode is up, or after 10 minutes. A reset before
+that (it crashed, hung, or the network never came) starts the previous
+firmware again.
+
+| Status | Code                   | Meaning                                          |
+| ------ | ---------------------- | ------------------------------------------------ |
+| 400    | `INVALID_FIRMWARE`     | No image in the request                          |
+| 409    | `UNSAVED_CHANGES`      | Written sectors could not be saved: no update    |
+| 409    | `UPDATE_BUSY`          | Another update is being received                 |
+| 409    | `UPDATE_NOT_SUPPORTED` | Old partition table: flash once over USB         |
+| 413    | `FIRMWARE_TOO_LARGE`   | Larger than the app partition (4 MB)             |
+| 415    | `UNSUPPORTED_MEDIA_TYPE` | Not `application/octet-stream`                 |
+| 422    | `INVALID_FIRMWARE`     | Not a valid app image, or not RadioFloppy        |
+
+`GET /api/v1/firmware`:
+
+```json
+{ "version": "1.0.0", "partition": "ota_1", "next_partition": "ota_0",
+  "update_supported": true, "confirmed": true, "busy": false }
+```
+
+`confirmed` is false while a new firmware is on trial. `GET /settings`
+→ `firmware` has `partition`, `update_supported` and `confirmed` too.
 
 ### Flux monitor (debug)
 

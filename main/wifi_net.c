@@ -21,6 +21,7 @@
 #include "dhcpserver/dhcpserver.h"
 #include "nvs_flash.h"
 
+#include "fw_update.h"
 #include "settings.h"
 #include "setup_mode.h"
 #include "wifi_net.h"
@@ -68,6 +69,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         }
         printf("WiFi: connected to \"%s\", IP %s, API http://%s/api/v1/status\n",
                cfg_now.wifi_ssid, ip_str, ip_str);
+        fw_update_mark_valid();         /* a new firmware works: keep it */
     }
 }
 

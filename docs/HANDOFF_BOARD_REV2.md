@@ -256,6 +256,24 @@ Later: HFE tracks read per cylinder when the Atari asks for them instead
 of the whole disk in PSRAM; then raise `HFE_MAX_SEGMENTS` (keep
 smoothing).
 
+## Firmware update over WiFi (OTA, 2026-11-29)
+
+`main/fw_update.c`, `POST /api/v1/firmware` (see `docs/API.md`). The
+partition table has `otadata`, `ota_0`, `ota_1` (4 MB each; nvs and
+phy_init kept their offsets). The v1.2 board got it with one USB flash;
+`idf.py flash` also writes `otadata`, which sits where the old factory
+app started. Rollback is on in the bootloader: a new image is confirmed
+when WiFi connects, setup mode starts, or after 10 minutes.
+
+Tested on the v1.2 board: random data and `bootloader.bin` refused
+(running firmware unchanged); the real image installed in 4.5 s and
+started from the other partition; a test build that aborts at start-up
+was installed, crashed once and the bootloader went back to the previous
+firmware by itself (about 6 s, settings and disk intact).
+
+Next steps the user wants: the update in the web page (Settings), and
+from the SD card.
+
 ## Working with this user
 
 Same rules as in `docs/HANDOFF_HFE.md`: Dutch in conversation, English in
