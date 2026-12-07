@@ -214,6 +214,13 @@ for this C/H, R 1..spt; otherwise refused with a reason. Tested: desktop
 format of a new 1.44 MB disk (160 tracks x 18), then the Double Bobble
 copy: identical. Re-arm time is now about 0.5 ms (only the last piece is
 copied at the end of a write).
+DD check after all of this (2026-12-07, Falcon): new 720 KB disk,
+desktop format double sided (160 tracks x 9), the Double Bobble folder
+copied to it (the .TXT did not fit) and back: every file identical,
+3239 sectors, 0 rejected. Internal RAM: task stacks of remember, write
+decoder, save and LEDs moved to PSRAM (free 20 -> 37 KiB); writing takes
+the INDEX time from the stream when the pin was not seen (after a
+realign), which had lost the FAT and directory sectors of a copy.
 Next: HFE at 500 kbit/s. The flux monitor does not start any more (no
 internal RAM) and does not fit HD tracks (MON_MAX_FLUX).
 
