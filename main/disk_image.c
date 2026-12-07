@@ -1061,32 +1061,13 @@ esp_err_t disk_snapshot(disk_snapshot_t *snap)
         xSemaphoreGive(raw_lock);
         return live_snap ? ESP_ERR_INVALID_STATE : ESP_ERR_NOT_FOUND;
     }
-    uint32_t size = active_geo.size, copied = 0;
-    for (uint32_t b = 0; b < DISK_SNAP_BLOCKS; b++) {
-        uint32_t off = b * DIRTY_REGION;
-        if (off >= size) {
-            break;
-        }
-        snap->blk[b] = active_raw + off;
-        if (dirty_mask & (1u << b)) {
-            uint32_t len = size - off < DIRTY_REGION ? size - off : DIRTY_REGION;
-            uint8_t *copy = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-            if (!copy) {
-                for (uint32_t k = 0; k < b; k++) {
-                    if (copied & (1u << k)) {
-                        free((void *)snap->blk[k]);
-                    }
-                }
-                xSemaphoreGive(raw_lock);
-                memset(snap, 0, sizeof(*snap));
-                return ESP_ERR_NO_MEM;
-            }
-            memcpy(copy, active_raw + off, len);
-            snap->blk[b] = copy;
-            copied |= 1u << b;
-        }
+    /* The snapshot starts as a view of the kept sectors; from here on a
+     * written sector copies its block first (copy on write), so the view
+     * stays as it is now. */
+    uint32_t size = active_geo.size;
+    for (uint32_t b = 0; b < DISK_SNAP_BLOCKS && b * DIRTY_REGION < size; b++) {
+        snap->blk[b] = active_raw + b * DIRTY_REGION;
     }
-    snap->crc = esp_rom_crc32_le(0, active_raw, size);
     snap->size = size;
     snap->mask = dirty_mask;
     snap->gen = disk_media_gen;
@@ -1094,8 +1075,41 @@ esp_err_t disk_snapshot(disk_snapshot_t *snap)
     live_snap = snap;
     raw_of_snap = active_raw;
     snap_owns_raw = false;
-    snap_copied = copied;
+    snap_copied = 0;
     xSemaphoreGive(raw_lock);
+
+    /* Copies of the changed blocks and the CRC, one block per lock hold
+     * (about 0.5 ms): writing never waits long (a write is received while
+     * the next one may follow 1.6 ms later). */
+    uint32_t crc = 0;
+    esp_err_t err = ESP_OK;
+    for (uint32_t b = 0; b < DISK_SNAP_BLOCKS && b * DIRTY_REGION < size; b++) {
+        uint32_t len = size - b * DIRTY_REGION < DIRTY_REGION ? size - b * DIRTY_REGION : DIRTY_REGION;
+        uint8_t *copy = NULL;
+        if ((snap->mask & (1u << b)) && !(snap_copied & (1u << b))) {
+            copy = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (!copy) {
+                err = ESP_ERR_NO_MEM;
+                break;
+            }
+        }
+        xSemaphoreTake(raw_lock, portMAX_DELAY);
+        if (copy && !(snap_copied & (1u << b))) {
+            memcpy(copy, snap->blk[b], len);
+            snap->blk[b] = copy;
+            snap_copied |= 1u << b;
+            copy = NULL;
+        }
+        crc = esp_rom_crc32_le(crc, snap->blk[b], len);
+        xSemaphoreGive(raw_lock);
+        free(copy);                     /* a write copied it meanwhile */
+    }
+    if (err != ESP_OK) {
+        disk_snapshot_failed(snap);
+        disk_snapshot_release(snap);
+        return err;
+    }
+    snap->crc = crc;
     return ESP_OK;
 }
 

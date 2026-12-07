@@ -44,6 +44,10 @@ esp_err_t flux_stream_set_mode(flux_mode_t mode);
  * same mode: after a disk change, so the data is where writing expects it
  * from the time since INDEX. */
 esp_err_t flux_stream_resync(void);
+
+/* ST mode: how many us the played data lags behind INDEX since the last
+ * (re)start, from late refills (0 in HFE mode or right after a start). */
+int32_t flux_stream_data_lag_us(void);
 flux_mode_t flux_stream_mode(void);
 
 typedef struct {

@@ -187,6 +187,19 @@ played data sat a few ms off INDEX after an insert (not visible in the
 encoder's own counters), reading mostly worked but every write was
 rejected as "position". Blank HD disk: `POST /sd/disks` `"density":
 "hd"` (PC 1.44 MB layout), web page choice 720 KB / 1.44 MB.
+Copy test (2026-12-07, Double Bobble folder to a new HD disk and back,
+compared byte for byte): first 9 sectors held the data of the sector
+before (a received write was matched to the *next* WGATE when decoding
+was late), then 4-8 sectors stayed empty ("no data mark": the receiver
+was re-armed after the next write had begun). Fixed: each capture is
+matched to its own WGATE by time (`drive_find_write_start`, ring of 8);
+a small task on core 0 (priority 23) only copies and re-arms, decoding
+runs in another task with 4 PSRAM slots; the snapshot holds the lock
+one 64 KiB block at a time; the data lag behind INDEX is tracked and
+corrected (`flux_stream_data_lag_us`, realigned while not selected).
+Result: identical copy, 1496 sectors, 0 rejected. `write.rx_arm_max_us`
+(API) was 1456 us against about 2 ms between HD writes: small margin.
+`write.last_rejection` says why the last write was refused.
 Next: HFE at 500 kbit/s. The flux monitor does not start any more (no
 internal RAM) and does not fit HD tracks (MON_MAX_FLUX).
 

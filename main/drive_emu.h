@@ -78,7 +78,10 @@ void drive_init(void);
 void drive_set_writable(bool on);
 bool drive_writable(void);
 
-void drive_get_write_start(drive_write_start_t *ws);
+/* The newest WGATE assertion with a seq above after_seq that came between
+ * from_us and to_us (esp_timer). false: none. */
+bool drive_find_write_start(int64_t from_us, int64_t to_us, uint32_t after_seq,
+                            drive_write_start_t *ws);
 
 /* Arm the drive (after the start-up guard) and apply the outputs. */
 void drive_arm(drive_status_t *status);

@@ -275,6 +275,10 @@ static cJSON *write_json(void)
     }
     cJSON_AddNumberToObject(o, "sectors_written", w.sectors_written);
     cJSON_AddNumberToObject(o, "writes_rejected", w.writes_rejected);
+    cJSON_AddNumberToObject(o, "rx_arm_max_us", w.rx_arm_max_us);
+    if (w.last_reject[0]) {
+        cJSON_AddStringToObject(o, "last_rejection", w.last_reject);
+    }
     cJSON_AddNumberToObject(o, "saves", w.saves);
     return o;
 }
@@ -1535,6 +1539,7 @@ static cJSON *flux_monitor_json(void)
     cJSON *h = cJSON_AddObjectToObject(root, "hfe");
     cJSON_AddNumberToObject(h, "late_pulses", hs.late_pulses);
     cJSON_AddNumberToObject(h, "late_max_us", hs.late_max_us);
+    cJSON_AddNumberToObject(root, "data_lag_us", flux_stream_data_lag_us());
     cJSON *list = cJSON_AddArrayToObject(root, "tracks");
     for (int c = 0; c < DISK_MAX_CYLS; c++) {
         for (int sd = 0; sd < 2; sd++) {

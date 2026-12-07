@@ -37,7 +37,11 @@ static int64_t media_change_until_us;
 static volatile bool writable;          /* WPROT released: see drive_set_writable() */
 static volatile int64_t last_index_us;  /* start of the last INDEX pulse */
 static volatile int32_t index_period_us;
-static drive_write_start_t write_start; /* last WGATE assertion */
+/* The last WGATE assertions: a received write is matched to its own one
+ * by time (the next write can start before the last one is decoded). */
+#define WS_RING     8
+static drive_write_start_t ws_ring[WS_RING];
+static uint32_t ws_seq;
 static bool wrote_while_selected;       /* WGATE since our drive was selected */
 static bool disk_hd;                    /* the inserted disk is HD */
 static drive_pin2_t pin2_mode = DRIVE_PIN2_OFF;
@@ -110,7 +114,8 @@ static void IRAM_ATTR drive_isr(void *arg)
     update_outputs_locked(&ev.st);
     if (ev.type == DRV_EV_WGATE && ev.st.wgate && armed && ev.st.selected) {
         /* A write starts: where on which track, and was it allowed. */
-        write_start = (drive_write_start_t) {
+        ws_seq++;
+        ws_ring[ws_seq % WS_RING] = (drive_write_start_t) {
             .time_us = esp_timer_get_time(),
             .index_us = last_index_us,
             .index_period_us = index_period_us,
@@ -118,7 +123,7 @@ static void IRAM_ATTR drive_isr(void *arg)
             .side = ev.st.side,
             .writable = writable && !ev.st.wprot,
             .gen = disk_media_gen,
-            .seq = write_start.seq + 1,
+            .seq = ws_seq,
         };
         wrote_while_selected = true;
     }
@@ -302,11 +307,21 @@ bool drive_writable(void)
     return writable;
 }
 
-void drive_get_write_start(drive_write_start_t *ws)
+bool drive_find_write_start(int64_t from_us, int64_t to_us, uint32_t after_seq,
+                            drive_write_start_t *ws)
 {
+    bool found = false;
     portENTER_CRITICAL(&drive_lock);
-    *ws = write_start;
+    for (int i = 0; i < WS_RING; i++) {
+        const drive_write_start_t *e = &ws_ring[i];
+        if (e->seq > after_seq && e->time_us >= from_us && e->time_us <= to_us &&
+            (!found || e->seq > ws->seq)) {
+            *ws = *e;
+            found = true;
+        }
+    }
     portEXIT_CRITICAL(&drive_lock);
+    return found;
 }
 
 bool drive_is_armed(void)

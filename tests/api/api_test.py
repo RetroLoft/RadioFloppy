@@ -351,7 +351,10 @@ def main():
 
     print("upload to PSRAM")
     c, d = upload(rl, "Retroloft test.st", destination="psram")
-    check(c[0] == 201 and d and d[0] == 200 and d[1]["active"], "PSRAM upload done and active")
+    ok = c[0] == 201 and d and d[0] == 200 and d[1]["active"]
+    check(ok, "PSRAM upload done and active")
+    if not ok:
+        print("        got: %s / %s" % (c, d))
     cur = current()
     check(cur["source"] == "psram" and cur["name"] == "Retroloft test" and cur["sides"] == 2,
           "current: psram, Retroloft test, 2 sides")

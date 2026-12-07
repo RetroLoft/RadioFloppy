@@ -28,6 +28,9 @@
  * counted (flux_hfe_stats).
  */
 #include <stdio.h>
+#include <stdint.h>
+
+#include "esp_timer.h"
 
 #include "driver/gpio.h"
 #include "driver/rmt_tx.h"
@@ -55,6 +58,25 @@ static uint32_t index_rmt_sel;
 
 static uint32_t cell_pos;           /* rotational position, 0..cells-1 */
 static uint32_t enc_cells = MFM_TRACK_CELLS;    /* the track length cell_pos counts in */
+
+/*
+ * How far the played data lags behind INDEX (ST mode). A refill that comes
+ * too late makes the DMA play old symbols again: from then on the data is
+ * later than INDEX, and writing (which finds the sector from the time
+ * since INDEX) would land in the wrong place. At the end of every refill:
+ * real time since the start minus the time of the symbols made before the
+ * last two refills (where the playback is when refills are on time). The
+ * minimum over a few refills removes the interrupt latency; its rise since
+ * the start is the lag.
+ */
+#define LAG_WINDOW      16          /* refills per minimum */
+#define LAG_WARMUP      4           /* windows before the base is taken */
+static int64_t lag_start_us;
+static uint64_t lag_ticks;          /* all symbols made since the start */
+static uint32_t lag_prev_call;      /* ticks of the previous refill */
+static int32_t lag_win_min = INT32_MAX, lag_base;
+static int lag_win_n, lag_windows;
+static volatile int32_t data_lag_us;
 static uint32_t cells_since_flux;
 static uint32_t tick_frac;          /* timing remainder, in 1/cells ticks */
 
@@ -106,6 +128,7 @@ static size_t IRAM_ATTR flux_encode(const void *data, size_t data_size,
         pos = 0;
     }
     size_t n = 0;
+    uint32_t call_ticks = 0;
 
     while (n < symbols_free) {
         if (++pos == cells) {
@@ -126,6 +149,7 @@ static size_t IRAM_ATTR flux_encode(const void *data, size_t data_size,
                 .level0 = 0, .duration0 = ticks - FLUX_PULSE_TICKS,
                 .level1 = 1, .duration1 = FLUX_PULSE_TICKS,
             };
+            call_ticks += ticks;
             dist = 0;
         }
     }
@@ -133,7 +157,32 @@ static size_t IRAM_ATTR flux_encode(const void *data, size_t data_size,
     tick_frac = frac;
     cell_pos = pos;
     cells_since_flux = dist;
+
+    lag_ticks += call_ticks;
+    int64_t played = (int64_t)((lag_ticks - lag_prev_call - call_ticks) /
+                               (FLUX_RESOLUTION_HZ / 1000000));
+    int32_t x = (int32_t)(esp_timer_get_time() - lag_start_us - played);
+    lag_prev_call = call_ticks;
+    if (x < lag_win_min) {
+        lag_win_min = x;
+    }
+    if (++lag_win_n == LAG_WINDOW) {
+        if (lag_windows < LAG_WARMUP) {
+            if (++lag_windows == LAG_WARMUP) {
+                lag_base = lag_win_min;
+            }
+        } else {
+            data_lag_us = lag_win_min - lag_base;
+        }
+        lag_win_n = 0;
+        lag_win_min = INT32_MAX;
+    }
     return n;
+}
+
+int32_t flux_stream_data_lag_us(void)
+{
+    return mode == FLUX_MODE_ST && lag_windows >= LAG_WARMUP ? data_lag_us : 0;
 }
 
 /* INDEX: HIGH (= /INDEX low) for INDEX_PULSE_MS, then LOW, 200 ms total. */
@@ -409,6 +458,12 @@ void flux_hfe_stats(flux_hfe_stats_t *st)
 /* Start both channels at the same moment, in the current mode. */
 static esp_err_t start_channels(void)
 {
+    lag_start_us = esp_timer_get_time();
+    lag_ticks = 0;
+    lag_prev_call = 0;
+    lag_win_min = INT32_MAX;
+    lag_win_n = lag_windows = 0;
+    data_lag_us = 0;
     rmt_channel_handle_t chans[] = { data_chan, index_chan };
     const rmt_sync_manager_config_t sync_cfg = {
         .tx_channel_array = chans,

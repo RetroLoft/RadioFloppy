@@ -44,6 +44,8 @@ typedef struct {
     const char *reason;         /* why protected ("" when writable) */
     char error[96];             /* last save error */
     char note[WRITE_NOTE_MAX];     /* e.g. where changes went whose file was replaced */
+    char last_reject[160];      /* why the last write was rejected */
+    uint32_t rx_arm_max_us;     /* longest end of a write -> receiver ready again */
     uint32_t sectors_written;   /* since start-up */
     uint32_t writes_rejected;   /* CRC / sync / position errors */
     uint32_t saves;
