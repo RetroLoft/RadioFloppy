@@ -310,8 +310,10 @@ def main():
         if st["state"] in ("failed", "done"):
             break
         time.sleep(1)
-    check(st and st["state"] == "failed" and st["error"]["code"] == "UPLOAD_INCOMPLETE",
-          "aborted after 100000 bytes: UPLOAD_INCOMPLETE")
+    ok = st and st["state"] == "failed" and st["error"]["code"] == "UPLOAD_INCOMPLETE"
+    check(ok, "aborted after 100000 bytes: UPLOAD_INCOMPLETE")
+    if not ok:
+        print("        got: %s" % st)
     check(current() == before, "active disk unchanged by the aborted upload")
 
     print("firmware update (no install: that restarts the device)")

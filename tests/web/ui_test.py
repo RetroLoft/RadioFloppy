@@ -181,6 +181,33 @@ def synthetic(path, size, seed):
     return path
 
 
+def make_msa(path, st, spt, sides):
+    """An .MSA archive of st: runs packed (E5 byte count), a track stored
+    raw when packing does not make it shorter. Covers both kinds."""
+    tb = spt * 512
+    tracks = len(st) // (tb * sides)
+    out = bytearray(b"\x0e\x0f" + spt.to_bytes(2, "big") + (sides - 1).to_bytes(2, "big") +
+                    (0).to_bytes(2, "big") + (tracks - 1).to_bytes(2, "big"))
+    for t in range(tracks * sides):
+        raw = st[t * tb:(t + 1) * tb]
+        packed = bytearray()
+        i = 0
+        while i < tb:
+            j = i
+            while j < tb and raw[j] == raw[i] and j - i < 0xffff:
+                j += 1
+            if j - i >= 4 or raw[i] == 0xe5:
+                packed += bytes([0xe5, raw[i]]) + (j - i).to_bytes(2, "big")
+                i = j
+            else:
+                packed.append(raw[i])
+                i += 1
+        data = packed if len(packed) < tb else raw
+        out += len(data).to_bytes(2, "big") + data
+    open(path, "wb").write(bytes(out))
+    return path
+
+
 def main():
     if not HOST:
         sys.exit("set RADIOFLOPPY_HOST (and RADIOFLOPPY_TOKEN if the device has one)")
@@ -360,6 +387,26 @@ def main():
         check(b.wait("S.sdData && S.sdData.entries.some(e => e.name === 'Big disk.st' && e.size === 1474560)", 20),
               "New HD disk listed (1.44 MB)")
         b.js("document.getElementById('newdens').value = 'dd'")
+
+        print("MSA upload (unpacked to .ST in the page)")
+        st = bytearray(open(rl, "rb").read())
+        st[:20 * 9 * 512] = os.urandom(20 * 9 * 512)     # 10 tracks that do not pack: stored raw
+        st = bytes(st)
+        msa = make_msa(os.path.join(tmp, "Packed disk.msa"), st, 9, 2)
+        print("        (MSA %d bytes for %d bytes of .ST)" % (os.path.getsize(msa), len(st)))
+        b.set_file(msa, "#sdfile")
+        check(b.wait("document.getElementById('msg').innerText.includes('1 file stored')", 60),
+              "MSA stored on the SD card")
+        check(b.wait("S.sdData && S.sdData.entries.some(e => e.name === 'Packed disk.st' && e.size === %d)"
+                     % len(st), 20), "listed as Packed disk.st (%d bytes)" % len(st))
+        r = api("PUT", "/api/v1/current", {"sd_path": T + "/Packed disk.st"})
+        want = "%08x" % (__import__("zlib").crc32(st) & 0xffffffff)
+        check(r[0] == 200 and r[1].get("crc32") == want, "inserted: CRC %s as the original .ST" % want)
+        bad = os.path.join(tmp, "broken.msa")
+        open(bad, "wb").write(open(msa, "rb").read()[:os.path.getsize(msa) // 2])
+        b.set_file(bad, "#sdfile")
+        check(b.wait("document.getElementById('msg').innerText.includes('cut short')", 20),
+              "a cut-off MSA is refused in the page")
         b.js("[...document.querySelectorAll('#sdcrumbs a')][0].click()")
         check(b.wait("S.sdPath === '' && S.sdState === 'ok'", 20), "breadcrumb back to the root directory")
         b.js(sd_row(T) + ".querySelector('button.danger').click()")

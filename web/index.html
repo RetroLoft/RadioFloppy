@@ -139,12 +139,13 @@
     <h2 id="h-upload">Load a floppy temporarily</h2>
     <form id="upform" class="current" autocomplete="off">
       <div class="row">
-        <input id="file" type="file" accept=".st,.ST" class="grow" aria-label="Choose a .ST file">
+        <input id="file" type="file" accept=".st,.ST,.msa,.MSA" class="grow" aria-label="Choose a .ST or .MSA file">
       </div>
       <p id="fileinfo" class="small muted" style="margin:0">
         Straight into the drive, not stored: gone after a restart; ideal for quickly trying something.
-        <strong>.ST</strong> images with <strong>79–84 tracks</strong>, <strong>9, 10 or 11 sectors</strong>
-        per track and 1 or 2 sides (up to 924 KiB). To keep an image, upload it to the SD card below.
+        <strong>.ST</strong> or <strong>.MSA</strong> images (MSA is unpacked to .ST here) with
+        <strong>79–84 tracks</strong>, <strong>9, 10 or 11 sectors</strong> per track and 1 or 2 sides, or
+        HD with 18 sectors. To keep an image, upload it to the SD card below.
       </p>
       <div class="row">
         <button id="upbtn" type="submit">Load</button>
@@ -185,7 +186,7 @@
     </div>
     <progress id="sdprog" class="hidden" max="100" value="0"></progress>
     <ul id="sdlist" class="slots"><li class="free">Loading…</li></ul>
-    <input type="file" id="sdfile" accept=".st,.ST,.hfe,.HFE" multiple class="hidden" aria-hidden="true" tabindex="-1">
+    <input type="file" id="sdfile" accept=".st,.ST,.msa,.MSA,.hfe,.HFE" multiple class="hidden" aria-hidden="true" tabindex="-1">
   </section>
 
   <section aria-labelledby="h-auth" id="authsec" class="hidden">
@@ -363,15 +364,73 @@ const POLL_CURRENT_MS = 3000;
 const POLL_LIST_MS = 15000;              // the SD card list
 const MAX_SIZE = 1572864;               // 1.5 MiB: .ST images (the firmware checks the exact sizes)
 const isHfe = (name) => /\.hfe$/i.test(name);
-// Same rule as the firmware (st_image.c): 79-84 tracks, 9-11 sectors, 1-2 sides.
+const isMsa = (name) => /\.msa$/i.test(name);
+// Same rule as the firmware (st_image.c): 79-84 tracks, 9-11 sectors and
+// 1-2 sides, or HD: 18 sectors, 2 sides.
 function geometryOf(size) {
   if (size % 512 || size > MAX_SIZE) return null;
   const n = size / 512;
-  for (let s = 9; s <= 11; s++)
+  for (const s of [9, 10, 11, 18])
     for (let h = 1; h <= 2; h++)
-      if (n % (s * h) === 0 && n / (s * h) >= 79 && n / (s * h) <= 84)
+      if ((s < 18 || h === 2) && n % (s * h) === 0 && n / (s * h) >= 79 && n / (s * h) <= 84)
         return { cylinders: n / (s * h), sectors: s, sides: h };
   return null;
+}
+
+// MSA (Magic Shadow Archiver) -> plain .ST bytes. Header (big endian):
+// 0x0E0F, sectors per track, sides - 1, first track, last track; then per
+// track and side a length word and the data: raw when it is a whole
+// track, else run-length coded (E5 <byte> <count word> = count times byte).
+function msaToSt(buf) {
+  const be = (o) => (buf[o] << 8) | buf[o + 1];
+  if (buf.length < 10 || be(0) !== 0x0e0f) throw "not an MSA file";
+  const spt = be(2), sides = be(4) + 1, first = be(6), last = be(8);
+  if (spt < 1 || spt > 21 || sides > 2 || first !== 0 || last < first || last > 85)
+    throw "unusual MSA layout (" + spt + " sectors, " + sides + " sides, tracks " + first + "–" + last + ")";
+  const tb = spt * 512;
+  const out = new Uint8Array((last + 1) * sides * tb);
+  let p = 10, o = 0;
+  for (let t = first; t <= last; t++) {
+    for (let h = 0; h < sides; h++) {
+      if (p + 2 > buf.length) throw "MSA file cut short";
+      const len = be(p);
+      p += 2;
+      const end = p + len;
+      if (end > buf.length) throw "MSA file cut short";
+      const stop = o + tb;
+      if (len === tb) {
+        out.set(buf.subarray(p, end), o);
+        o = stop;
+      } else {
+        while (p < end && o < stop) {
+          const b = buf[p++];
+          if (b === 0xe5) {
+            if (p + 3 > end) throw "bad MSA run on track " + t;
+            const v = buf[p], n = (buf[p + 1] << 8) | buf[p + 2];
+            p += 3;
+            if (o + n > stop) throw "bad MSA run on track " + t;
+            out.fill(v, o, o + n);
+            o += n;
+          } else {
+            out[o++] = b;
+          }
+        }
+      }
+      if (o !== stop) throw "MSA track " + t + " side " + h + " has the wrong length";
+      p = end;
+    }
+  }
+  return out;
+}
+
+// An .MSA file becomes a .ST file (same name), checked here; other files
+// stay as they are. Throws a message.
+async function stFile(file) {
+  if (!isMsa(file.name)) return file;
+  if (file.size > 2 * MAX_SIZE) throw file.name + ": too large for an MSA disk";
+  const st = msaToSt(new Uint8Array(await file.arrayBuffer()));
+  if (!geometryOf(st.length)) throw file.name + ": the disk inside (" + st.length + " bytes) is not a supported format";
+  return new File([st], file.name.replace(/\.msa$/i, ".st"), { type: "application/octet-stream" });
 }
 function geometryText(g) {
   return g.cylinders + " tracks · " + g.sectors + " sectors · " + (g.sides === 2 ? "double-sided" : "single-sided");
@@ -738,6 +797,8 @@ function updateUploadForm() {
   if (isHfe(f.name)) {
     info.innerHTML = '<span style="color:var(--warn)">' + esc(f.name) + ": HFE images cannot be loaded " +
       "temporarily; upload them to the SD card below and insert them from there.</span>";
+  } else if (isMsa(f.name)) {
+    info.innerHTML = esc(f.name) + ": " + kib(f.size) + " MSA archive, unpacked to .ST before it is sent.";
   } else if (f.size > MAX_SIZE) {
     info.innerHTML = '<span style="color:var(--err)">' + esc(f.name) + " is " + kib(f.size) + ": too large.</span>";
   } else if (!geometryOf(f.size)) {
@@ -784,8 +845,14 @@ function putFile(url, file, stage = setStage, method = "PUT", after = "Checking 
 
 async function upload(ev) {
   ev.preventDefault();
-  const file = $("file").files[0];
+  let file = $("file").files[0];
   if (!file) { showMsg("err", "Choose a .ST file first."); return; }
+  try {
+    file = await stFile(file);      // .MSA: unpacked to .ST here
+  } catch (e) {
+    showMsg("err", esc(String(e)) + ".");
+    return;
+  }
   if (isHfe(file.name)) {
     showMsg("err", "HFE images cannot be loaded temporarily. Upload them to the SD card and insert them from there.");
     return;
@@ -1049,6 +1116,12 @@ async function sdNewFolder() {
 
 // Upload one file into the current folder; true when stored.
 async function sdUploadOne(file, index, count) {
+  try {
+    file = await stFile(file);      // .MSA: stored as .ST
+  } catch (e) {
+    showMsg("err", esc(String(e)) + ".");
+    return false;
+  }
   const where = (count > 1 ? "(" + (index + 1) + "/" + count + ") " : "") + file.name + ": ";
   const body = { filename: file.name, size: file.size, destination: "sd", path: S.sdPath };
   sdStage(where + "reading…", null);

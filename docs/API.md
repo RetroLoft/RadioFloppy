@@ -35,7 +35,7 @@ the device itself, uses only this API and needs no internet access:
 - **SD card** — your floppy images: the files below the root directory,
   with a breadcrumb, folders first, then the files with their size;
   **Insert** (.ST and .HFE), a lock per .ST file (read-only or writable
-  for the Atari), **Upload here…** (one or more files), **New folder**
+  for the Atari), **Upload here…** (one or more files; `.msa` archives are unpacked to `.st` in the page before they are sent, as for the temporary load), **New folder**
   and a delete button per file and folder.
 - **Admin access** — only shown when the device has a token; it is kept only in the open page.
 - **Settings** (gear icon, top right, `/#settings`) — connected computer, host name, floppy drive (A:/B:), buzzer on/off, front panel LEDs, SD card root directory, WiFi status,
