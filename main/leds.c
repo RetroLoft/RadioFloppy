@@ -12,6 +12,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "driver/gpio.h"
 #include "driver/rmt_tx.h"
 #include "driver/rmt_encoder.h"
@@ -185,7 +186,8 @@ esp_err_t leds_init(void)
         printf("LEDs: %s\n", esp_err_to_name(err));
         return err;
     }
-    if (xTaskCreate(leds_task, "leds", 3072, NULL, 2, NULL) != pdPASS) {
+    /* Stack in PSRAM (internal RAM is short). */
+    if (xTaskCreateWithCaps(leds_task, "leds", 3072, NULL, 2, NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     started = true;

@@ -308,7 +308,9 @@ void disk_switch_set_enabled(bool on)
 void disk_switch_init(void)
 {
     lock = xSemaphoreCreateMutex();
-    xTaskCreatePinnedToCore(remember_task_fn, "remember", 6144, NULL, 1, &remember_task, 1);
+    /* Stack in PSRAM (internal RAM is short): no internal flash use here. */
+    xTaskCreatePinnedToCoreWithCaps(remember_task_fn, "remember", 6144, NULL, 1, &remember_task, 1,
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     /* Started with a disk from the SD card: the buttons work in its folder,
      * and its copy belongs in the flash. */
     disk_info_t cur;
