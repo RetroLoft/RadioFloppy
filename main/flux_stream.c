@@ -180,6 +180,17 @@ static size_t IRAM_ATTR flux_encode(const void *data, size_t data_size,
     return n;
 }
 
+int64_t flux_stream_index_before(int64_t t_us)
+{
+    /* Both channels start together with the INDEX pulse at tick 0; its
+     * period is exactly FLUX_REV_TICKS. */
+    if (mode != FLUX_MODE_ST || !lag_start_us || t_us < lag_start_us) {
+        return 0;
+    }
+    const int64_t rev_us = FLUX_REV_TICKS / (FLUX_RESOLUTION_HZ / 1000000);
+    return lag_start_us + (t_us - lag_start_us) / rev_us * rev_us;
+}
+
 int32_t flux_stream_data_lag_us(void)
 {
     return mode == FLUX_MODE_ST && lag_windows >= LAG_WARMUP ? data_lag_us : 0;
@@ -458,6 +469,7 @@ void flux_hfe_stats(flux_hfe_stats_t *st)
 /* Start both channels at the same moment, in the current mode. */
 static esp_err_t start_channels(void)
 {
+    drive_forget_index();
     lag_start_us = esp_timer_get_time();
     lag_ticks = 0;
     lag_prev_call = 0;

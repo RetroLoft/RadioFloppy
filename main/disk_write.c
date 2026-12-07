@@ -20,6 +20,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "driver/rmt_rx.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_crc.h"
@@ -298,8 +299,14 @@ static void handle_write(const rmt_symbol_word_t *sym, size_t nsym, int64_t end_
     /* Which sector: the ID field that passed just before WGATE. */
     int64_t phase = ws.time_us - ws.index_us;
     if (ws.index_us == 0 || phase < 0 || phase > REV_US + 5000) {
-        reject("no INDEX reference", &ws);
-        return;
+        /* INDEX not seen lately (pin only driven while selected with the
+         * motor on, or the stream was realigned since): from the stream. */
+        int64_t idx = flux_stream_index_before(ws.time_us);
+        phase = ws.time_us - idx;
+        if (idx == 0 || phase < 0 || phase > REV_US) {
+            reject("no INDEX reference", &ws);
+            return;
+        }
     }
     /* The data plays this much later than INDEX (late refills). */
     int32_t lag = flux_stream_data_lag_us();
@@ -852,8 +859,11 @@ esp_err_t disk_write_init(void)
            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
     if (rx_ready) {
         xTaskCreatePinnedToCore(rx_task, "fdd_rx", 3072, NULL, 23, NULL, 0);
-        xTaskCreatePinnedToCore(decode_task, "fdd_write", 4096, NULL, 12, NULL, 1);
+        /* Stacks in PSRAM (internal RAM is short): no internal flash use. */
+        xTaskCreatePinnedToCoreWithCaps(decode_task, "fdd_write", 4096, NULL, 12, NULL, 1,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     }
-    xTaskCreatePinnedToCore(save_task_fn, "fdd_save", 4096, NULL, 3, &save_task, 1);
+    xTaskCreatePinnedToCoreWithCaps(save_task_fn, "fdd_save", 4096, NULL, 3, &save_task, 1,
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     return err;
 }

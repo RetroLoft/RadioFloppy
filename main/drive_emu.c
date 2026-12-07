@@ -155,6 +155,12 @@ static void IRAM_ATTR index_isr(void *arg)
     last_index_us = now;
 }
 
+void drive_forget_index(void)
+{
+    last_index_us = 0;
+    index_period_us = 0;
+}
+
 void drive_init(void)
 {
     event_queue = xQueueCreate(EVENT_QUEUE_LEN, sizeof(drive_event_t));

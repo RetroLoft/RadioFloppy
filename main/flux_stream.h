@@ -48,6 +48,11 @@ esp_err_t flux_stream_resync(void);
 /* ST mode: how many us the played data lags behind INDEX since the last
  * (re)start, from late refills (0 in HFE mode or right after a start). */
 int32_t flux_stream_data_lag_us(void);
+
+/* ST mode: the start of the last INDEX pulse at or before t_us, from the
+ * stream's start (0: not known). A fallback when the INDEX pin was not
+ * seen (it is only driven while the drive is selected and the motor on). */
+int64_t flux_stream_index_before(int64_t t_us);
 flux_mode_t flux_stream_mode(void);
 
 typedef struct {

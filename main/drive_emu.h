@@ -73,6 +73,10 @@ typedef struct {
 /* Configure the inputs and install the interrupts (drive not armed). */
 void drive_init(void);
 
+/* The flux stream restarted: the INDEX time seen so far is on the old
+ * phase (writing then uses flux_stream_index_before until the next pulse). */
+void drive_forget_index(void);
+
 /* Release (true) or assert (false) write protection for the inserted disk.
  * Only disk_write.c decides this; default: protected. */
 void drive_set_writable(bool on);
