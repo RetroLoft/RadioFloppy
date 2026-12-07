@@ -687,8 +687,18 @@ static esp_err_t take_out_current(void)
     drive_set_hd(false);
     /* Let a flux-encoder refill that started on the old tracks finish. */
     vTaskDelay(pdMS_TO_TICKS(20));
-    printf("Disk: current disk taken out (HD needs the whole track region)\n");
+    printf("Disk: current disk taken out\n");
     return ESP_OK;
+}
+
+esp_err_t disk_take_out(void)
+{
+    verify_stop();
+    xSemaphoreTake(raw_lock, portMAX_DELAY);
+    free(prepared_raw);
+    prepared_raw = NULL;
+    xSemaphoreGive(raw_lock);
+    return take_out_current();
 }
 
 /* Where the next disk goes; takes the current one out when HD is involved. */

@@ -121,9 +121,15 @@ def sd_tests(cc):
           "listed with its size, writable, no temporary file")
     r = call("POST", "/api/v1/uploads", {"filename": name, "size": len(cc), "destination": "sd", "path": T + "/L"})
     check(r[0] == 409 and err(r) == "FILE_EXISTS", "same name again: FILE_EXISTS")
-    check(sd_upload(cc, name, path=T + "/L", overwrite=True)[0] == 200, "overwrite: true replaces it")
+    r = sd_upload(cc, name, path=T + "/L", overwrite=True)
+    check(r[0] == 200, "overwrite: true replaces it")
+    if r[0] != 200:
+        print("        got: %s" % (r,))
     check(sd_upload(b"x" * 1000, "tiny.st", path=T)[0] in (413, 422), "not an image: refused")
-    check(sd_upload(cc, "wrong.hfe", path=T)[0] == 422, ".ST content named .hfe: refused")
+    r = sd_upload(cc, "wrong.hfe", path=T)
+    check(r[0] == 422, ".ST content named .hfe: refused")
+    if r[0] != 422:
+        print("        got: %s" % (r,))
     r = sd_upload(cc, "bad?name.st", path=T)
     check(r[0] == 422 and err(r) == "INVALID_NAME", "name with '?': refused")
     r = sd_upload(cc, "x.msa", path=T)
@@ -133,6 +139,8 @@ def sd_tests(cc):
                                          "path": T, "crc32": "00000000"})
     r = call("PUT", c[1]["upload_url"], raw=cc)
     check(r[0] == 422 and err(r) == "CHECKSUM_MISMATCH", "wrong CRC: refused")
+    if not (r[0] == 422 and err(r) == "CHECKSUM_MISMATCH"):
+        print("        got: %s" % (r,))
     names = sorted(e["name"] for e in call("GET", "/api/v1/sd/files" + q(path=T))[1]["entries"])
     check(names == ["L"], "only the good uploads are there: %s" % names)
 
@@ -233,6 +241,15 @@ def main():
     cc = open(os.path.join(IMAGES, "CRYSTAL_CASTLES.ST"), "rb").read()
     rl = open(os.path.join(IMAGES, "RETROLOFT_TEST_720K.ST"), "rb").read()
 
+    # An upload left by an aborted run blocks every upload until it expires (60 s).
+    for _ in range(70):
+        u = call("GET", "/api/v1/status")[1].get("upload") or {}
+        if u.get("state") not in ("ready", "receiving", "processing"):
+            break
+        if _ == 0:
+            print("(waiting for upload %s of an earlier run to expire)" % u.get("upload_id"))
+        time.sleep(1)
+
     print("status")
     s = call("GET", "/api/v1/status")
     check(s[0] == 200 and "sd" in s[1] and "storage" not in s[1], "GET /status: sd block, no flash storage")
@@ -288,8 +305,10 @@ def main():
     check(d and d[0] == 200 and current()["sides"] == 1,
           "BPB contradicts the size: accepted, geometry from the size (1 side)")
     c, d = upload(cc, "CRC.st", destination="psram", crc32="00000000")
-    check(d and d[0] == 422 and d[1]["error"]["code"] == "CHECKSUM_MISMATCH",
-          "wrong crc32: CHECKSUM_MISMATCH")
+    ok = d and d[0] == 422 and d[1]["error"]["code"] == "CHECKSUM_MISMATCH"
+    check(ok, "wrong crc32: CHECKSUM_MISMATCH")
+    if not ok:
+        print("        got: %s / %s" % (c, d))
 
     print("concurrent upload")
     c1 = call("POST", "/api/v1/uploads", {"filename": "one.st", "size": len(cc), "destination": "psram"})

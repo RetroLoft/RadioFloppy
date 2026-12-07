@@ -755,7 +755,11 @@ static void fail_sd(sd_result_t r)
  */
 static esp_err_t receive_sd(httpd_req_t *req)
 {
+    /* Internal RAM is faster for the card; PSRAM when it is short. */
     uint8_t *chunk = heap_caps_malloc(RECV_CHUNK, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!chunk) {
+        chunk = heap_caps_malloc(RECV_CHUNK, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
     uint8_t head[512];
     uint32_t head_n = 0, crc = 0;
     hfe_stream_t *hs = NULL;
@@ -932,6 +936,8 @@ static esp_err_t get_status(httpd_req_t *req)
     }
     cJSON_AddNumberToObject(root, "psram_free", heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     cJSON_AddNumberToObject(root, "psram_largest", heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+    cJSON_AddNumberToObject(root, "internal_free", heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    cJSON_AddNumberToObject(root, "internal_largest", heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     cJSON_AddBoolToObject(root, "auth_required", CONFIG_RADIOFLOPPY_API_TOKEN[0] != 0);
 
     xSemaphoreTake(api_lock, portMAX_DELAY);
@@ -1256,11 +1262,17 @@ static esp_err_t put_upload_data(httpd_req_t *req)
     }
 
     uint8_t *raw = heap_caps_malloc(up.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    uint8_t *chunk = heap_caps_malloc(RECV_CHUNK, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!raw || !chunk) {
-        free(raw);
-        free(chunk);
-        fail_upload("INSUFFICIENT_MEMORY", "no memory for the upload buffer");
+    if (!raw && up.activate) {
+        /* An HD image needs 1.44 MB in one piece, often taken by the kept
+         * sectors of the current disk, which this upload replaces anyway. */
+        switch_error_t se = { 0 };
+        if (disk_switch_make_room(&se) == ESP_OK) {
+            raw = heap_caps_malloc(up.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        }
+    }
+    if (!raw) {
+        fail_upload("INSUFFICIENT_MEMORY", "no PSRAM for the upload buffer (%lu bytes)",
+                    (unsigned long)up.size);
         ret = send_json(req, HTTP_507, upload_json());
         goto out;
     }
@@ -1269,15 +1281,13 @@ static esp_err_t put_upload_data(httpd_req_t *req)
     up.touched_us = esp_timer_get_time();
     while (up.received < up.size) {
         uint32_t want = up.size - up.received < RECV_CHUNK ? up.size - up.received : RECV_CHUNK;
-        int n = httpd_req_recv(req, (char *)chunk, want);
+        int n = httpd_req_recv(req, (char *)raw + up.received, want);   /* straight in */
         if (n <= 0) {
             break;      /* closed or timed out (recv_wait_timeout) */
         }
-        memcpy(raw + up.received, chunk, n);
         up.received += n;
         up.touched_us = esp_timer_get_time();
     }
-    free(chunk);
 
     const char *status = "200 OK";
     if (up.received != up.size) {

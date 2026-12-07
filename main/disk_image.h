@@ -90,6 +90,11 @@ static inline const uint8_t *disk_track_raw(int cyl, int head)
 /* External flash, buffers and the start-up disk. */
 esp_err_t disk_image_init(void);
 
+/* Take the current disk out (the drive has no disk) and free its kept
+ * sectors: to make room for an upload. Changes must be saved first
+ * (disk_switch). ESP_ERR_TIMEOUT: the computer kept writing. */
+esp_err_t disk_take_out(void);
+
 /* Copy of the current disk info. */
 void disk_get_current(disk_info_t *info);
 

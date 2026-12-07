@@ -328,6 +328,27 @@ esp_err_t disk_switch_raw(const uint8_t *raw, const disk_info_t *info, switch_er
     return err;
 }
 
+esp_err_t disk_switch_make_room(switch_error_t *e)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    esp_err_t err = ESP_OK;
+    if (disk_write_flush() != ESP_OK) {
+        disk_write_refresh();
+        err = fail(e, "UNSAVED_CHANGES", "changes written to the current disk could not be "
+                   "saved; the disk was not changed%s", "");
+    } else if ((err = disk_take_out()) == ESP_ERR_TIMEOUT) {
+        e->code = "DRIVE_BUSY";
+        snprintf(e->msg, sizeof(e->msg), "the computer kept writing to the drive; disk not changed");
+    }
+    if (err == ESP_OK) {
+        psram_active = false;
+        printf("Disk switch: current disk taken out to make room for an upload\n");
+    }
+    disk_write_refresh();
+    xSemaphoreGive(lock);
+    return err;
+}
+
 esp_err_t disk_switch_psram_upload(uint8_t *raw, const disk_info_t *info, switch_error_t *e)
 {
     disk_info_t copy = *info;

@@ -34,6 +34,10 @@ esp_err_t disk_switch_raw(const uint8_t *raw, const disk_info_t *info, switch_er
  * here; its tracks are all the drive needs. */
 esp_err_t disk_switch_psram_upload(uint8_t *raw, const disk_info_t *info, switch_error_t *e);
 
+/* No memory for an upload: save the current disk's changes and take it out
+ * (its kept sectors are freed); the upload replaces it anyway. */
+esp_err_t disk_switch_make_room(switch_error_t *e);
+
 /* Info of the PSRAM disk while it is the active disk; false otherwise. */
 bool disk_switch_psram_info(disk_info_t *info);
 
