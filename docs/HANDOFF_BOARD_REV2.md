@@ -221,6 +221,10 @@ copied to it (the .TXT did not fit) and back: every file identical,
 decoder, save and LEDs moved to PSRAM (free 20 -> 37 KiB); writing takes
 the INDEX time from the stream when the pin was not seen (after a
 realign), which had lost the FAT and directory sectors of a copy.
+Pin 2 test (2026-12-07): the Falcon ignores J1 pin 2. With pin 2 low
+(`debug/pin2` "low") a DD disk reads normally and an HD format on it
+fails just as slowly as with pin 2 high; an HD disk reads normally too.
+TOS finds the density itself. Pin 2 stays "off" (not driven).
 Next: HFE at 500 kbit/s. The flux monitor does not start any more (no
 internal RAM) and does not fit HD tracks (MON_MAX_FLUX).
 
