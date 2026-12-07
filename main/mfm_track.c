@@ -408,3 +408,111 @@ mfm_wr_result_t mfm_decode_write(const uint16_t *intervals, int n, int tick_ns, 
     }
     return MFM_WR_NO_SYNC;
 }
+
+/* ---- Track write decoder (formatting) --------------------------------------- */
+
+static inline unsigned bit_at(const uint8_t *c, uint32_t i)
+{
+    return (c[i >> 3] >> (7 - (i & 7))) & 1;
+}
+
+static uint16_t word_at(const uint8_t *c, uint32_t i)
+{
+    uint16_t w = 0;
+    for (int k = 0; k < 16; k++) {
+        w = (w << 1) | bit_at(c, i + k);
+    }
+    return w;
+}
+
+static uint8_t byte_at(const uint8_t *c, uint32_t i)
+{
+    uint8_t b = 0;
+    for (int k = 0; k < 8; k++) {
+        b = (b << 1) | bit_at(c, i + 2 * k + 1);
+    }
+    return b;
+}
+
+int mfm_decode_track_write(const uint16_t *intervals, int n, int tick_ns, int cell_ns,
+                           uint8_t *cells, uint32_t cells_max,
+                           mfm_fmt_sector_t *secs, uint8_t *data, int max_secs)
+{
+    /* Intervals -> cells, as mfm_decode_write (same clock following). */
+    memset(cells, 0, cells_max / 8);
+    uint32_t nc = 0;
+    int32_t period = (cell_ns * 256) / tick_ns;
+    for (int i = 0; i < n; i++) {
+        int32_t t = (int32_t)intervals[i] * 256;
+        int k = (t + period / 2) / period;
+        if (k < 1) {
+            continue;
+        }
+        if (k > 8) {
+            k = 8;
+        }
+        if (k >= 2 && k <= 4) {
+            period += (t / k - period) / 16;
+        }
+        nc += k;
+        if (nc > cells_max) {
+            nc = cells_max;
+            break;
+        }
+        cells[(nc - 1) >> 3] |= 0x80 >> ((nc - 1) & 7);
+    }
+
+    int found = 0;
+    int pending = -1;                   /* the ID field a data field belongs to */
+    uint16_t w = 0;
+    for (uint32_t i = 0; i + 16 <= nc; i++) {
+        w = (w << 1) | bit_at(cells, i);
+        if (i < 15 || w != SYNC_A1) {
+            continue;
+        }
+        uint32_t s = i - 15;            /* first cell of the first A1 */
+        if (s + 64 > nc || word_at(cells, s + 16) != SYNC_A1 || word_at(cells, s + 32) != SYNC_A1) {
+            continue;
+        }
+        uint32_t p = s + 48;            /* the mark */
+        uint8_t mark = byte_at(cells, p);
+        if (mark == 0xfe) {
+            if (p + 16 * 7 > nc || found >= max_secs) {
+                break;
+            }
+            uint8_t id[10] = { 0xa1, 0xa1, 0xa1, 0xfe };
+            for (int b = 0; b < 6; b++) {
+                id[4 + b] = byte_at(cells, p + 16 * (1 + b));
+            }
+            mfm_fmt_sector_t *e = &secs[found];
+            *e = (mfm_fmt_sector_t) { .c = id[4], .h = id[5], .r = id[6], .n = id[7],
+                                      .id_ok = mfm_crc16(id, sizeof(id), 0xffff) == 0 };
+            pending = found++;
+            i = p + 16 * 7 - 1;
+            w = 0;
+        } else if (mark == 0xfb || mark == 0xf8) {
+            if (pending < 0) {
+                continue;               /* a data field without an ID field */
+            }
+            mfm_fmt_sector_t *e = &secs[pending];
+            uint32_t len = e->n <= 3 ? 128u << e->n : 0;
+            if (len && p + 16 * (1 + len + 2) <= nc) {
+                uint8_t head[4] = { 0xa1, 0xa1, 0xa1, mark };
+                uint16_t crc = mfm_crc16(head, 4, 0xffff);
+                uint8_t *out = len == MFM_SECTOR_SIZE ? data + pending * MFM_SECTOR_SIZE : NULL;
+                for (uint32_t b = 0; b < len + 2; b++) {
+                    uint8_t v = byte_at(cells, p + 16 * (1 + b));
+                    crc = mfm_crc16(&v, 1, crc);
+                    if (out && b < len) {
+                        out[b] = v;
+                    }
+                }
+                e->data_ok = out && crc == 0;
+                i = p + 16 * (1 + len + 2) - 1;
+            }
+            pending = -1;
+            w = 0;
+        }
+    }
+    return found;
+}

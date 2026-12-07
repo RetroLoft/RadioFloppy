@@ -199,10 +199,63 @@ static void test_position(void)
     }
 }
 
+/* A whole track as the computer would write it (Write Track), decoded. */
+static int raw_to_intervals(const uint8_t *raw, uint32_t ncells, double cell, int jit,
+                            unsigned seed, uint16_t *iv, int max)
+{
+    int n = 0;
+    double t = 0, last = -1;
+    srand(seed);
+    for (uint32_t i = 0; i < ncells && n < max; i++) {
+        t += cell;
+        if ((raw[i >> 3] >> (7 - (i & 7))) & 1) {
+            double now = t + (jit ? (rand() % (2 * jit + 1)) - jit : 0);
+            if (last >= 0) {
+                iv[n++] = (uint16_t)(now - last + 0.5);
+            }
+            last = now;
+        }
+    }
+    return n;
+}
+
+static void test_track_write(void)
+{
+    static uint16_t iv[120000];
+    static uint8_t cellbuf[(220000 + 7) / 8], out[32 * 512];
+    static const int spts[] = { 9, 10, 11, MFM_HD_SECTORS };
+    for (size_t t = 0; t < sizeof(spts) / sizeof(spts[0]); t++) {
+        int spt = spts[t];
+        bool hd = MFM_IS_HD(spt);
+        mfm_layout_t l = mfm_layout(spt);
+        uint8_t *secs = malloc(spt * 512);
+        for (int i = 0; i < spt * 512; i++) secs[i] = (i % 512 == 0) ? (uint8_t)(i / 512) : 0xe5;
+        uint8_t *raw = malloc(MFM_MAX_BYTES);
+        mfm_build_track(raw, &l, secs, 33, 1);
+        double cell = (hd ? 10.0 : 20.0) * 100000.0 * (hd ? 2 : 1) / l.cells * (1.0 + 0.01);
+        int n = raw_to_intervals(raw, l.cells, cell, 1, 40 + t, iv, 120000);
+        mfm_fmt_sector_t f[32];
+        int got = mfm_decode_track_write(iv, n, 100, hd ? 1000 : 2000, cellbuf, sizeof(cellbuf) * 8,
+                                         f, out, 32);
+        CHECK(got == spt);
+        int good = 0;
+        for (int k = 0; k < got; k++) {
+            int r = f[k].r;
+            good += f[k].id_ok && f[k].data_ok && f[k].c == 33 && f[k].h == 1 && f[k].n == 2 &&
+                    r >= 1 && r <= spt && memcmp(out + k * 512, secs + (r - 1) * 512, 512) == 0;
+        }
+        CHECK(good == spt);
+        if (good != spt) printf("    spt %d: %d IDs, %d good\n", spt, got, good);
+        free(secs);
+        free(raw);
+    }
+}
+
 int main(void)
 {
     printf("write decoder\n");  test_decoder();
     printf("position -> sector\n"); test_position();
+    printf("track write (format)\n"); test_track_write();
     printf(failures ? "FAILED (%d)\n" : "MFM write OK\n", failures);
     return failures != 0;
 }

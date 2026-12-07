@@ -110,3 +110,23 @@ typedef enum {
  */
 mfm_wr_result_t mfm_decode_write(const uint16_t *intervals, int n, int tick_ns, int cell_ns,
                                  uint8_t *mark, uint8_t data[MFM_SECTOR_SIZE]);
+
+/* ---- Track write decoder (formatting) ------------------------------------ */
+
+typedef struct {
+    uint8_t c, h, r, n;     /* the ID field */
+    bool id_ok;             /* ID CRC correct */
+    bool data_ok;           /* a data field followed, CRC correct, 512 bytes (N = 2) */
+} mfm_fmt_sector_t;
+
+/*
+ * Decode a whole track the computer wrote (WD1772 Write Track: one WGATE
+ * period from INDEX to INDEX with gaps, ID fields and data fields).
+ * cells: work buffer of cells_max bits (cells_max / 8 bytes), at least
+ * the track length plus some slack. For each ID field found (at most
+ * max_secs) one entry in secs; the data of a data_ok sector is at
+ * data + index * 512. Returns the number of ID fields found.
+ */
+int mfm_decode_track_write(const uint16_t *intervals, int n, int tick_ns, int cell_ns,
+                           uint8_t *cells, uint32_t cells_max,
+                           mfm_fmt_sector_t *secs, uint8_t *data, int max_secs);

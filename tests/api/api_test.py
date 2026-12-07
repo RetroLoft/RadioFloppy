@@ -364,7 +364,10 @@ def main():
     hd = bytearray(1474560)
     hd[11:28] = struct.pack("<HBHBHHBHHH", 512, 1, 1, 2, 224, 2880, 0xF0, 9, 18, 2)
     c, d = upload(bytes(hd), "HD test.st", destination="psram")
-    check(c[0] == 201 and d and d[0] == 200 and d[1]["active"], "HD upload done and active")
+    ok = c[0] == 201 and d and d[0] == 200 and d[1]["active"]
+    check(ok, "HD upload done and active")
+    if not ok:
+        print("        got: %s / %s" % (c, d))
     cur = current()
     check(cur["cylinders"] == 80 and cur["sides"] == 2 and cur["sectors"] == 18,
           "current: 80/2/18")

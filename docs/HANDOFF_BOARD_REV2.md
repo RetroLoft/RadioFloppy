@@ -200,6 +200,15 @@ corrected (`flux_stream_data_lag_us`, realigned while not selected).
 Result: identical copy, 1496 sectors, 0 rejected. `write.rx_arm_max_us`
 (API) was 1456 us against about 2 ms between HD writes: small margin.
 `write.last_rejection` says why the last write was refused.
+Formatting from the Falcon (2026-12-07): the receiver runs with partial
+receive (one piece per DMA block, `rx_task` on core 0 collects them); a
+capture longer than a sector slot goes into a track buffer (~400 KiB,
+allocated per track) and `mfm_decode_track_write` finds ID and data
+fields. Accepted when the track has the image's sector count, N=2, IDs
+for this C/H, R 1..spt; otherwise refused with a reason. Tested: desktop
+format of a new 1.44 MB disk (160 tracks x 18), then the Double Bobble
+copy: identical. Re-arm time is now about 0.5 ms (only the last piece is
+copied at the end of a write).
 Next: HFE at 500 kbit/s. The flux monitor does not start any more (no
 internal RAM) and does not fit HD tracks (MON_MAX_FLUX).
 

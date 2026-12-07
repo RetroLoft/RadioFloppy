@@ -807,7 +807,13 @@ whose file was replaced or deleted since it was inserted. What happens:
 2. **Decode** — MFM: three A1 syncs, data mark, 512 bytes, CRC. Only a
    complete sector with a correct CRC is used; anything else is ignored
    and counted in `writes_rejected` (the image is not touched; TOS
-   retries). Formatting a track from the Atari is not supported.
+   retries). **Formatting** (WD1772 Write Track, one revolution from INDEX
+   to INDEX) is received piece by piece into a track buffer (about
+   400 KiB PSRAM, only while formatting) and decoded: when the track has
+   the image's number of 512-byte sectors with IDs for this cylinder and
+   side, its sectors replace the track's sectors. Another layout (e.g. 10
+   sectors on a 9-sector image, or HD on a DD image) is refused: an
+   image keeps its geometry.
 3. **Which sector** — the WD1772 writes only the data field. RadioFloppy
    takes the rotation position when WGATE is asserted (time since the
    INDEX pulse) and the cylinder and side of that moment: the sector whose
@@ -840,8 +846,13 @@ PC), the changes are not written over it: they are stored next to it as
 
 ```json
 { "state": "pending", "writable": true, "reason": "", "unsaved": true,
-  "sectors_written": 14, "writes_rejected": 0, "saves": 3 }
+  "sectors_written": 14, "writes_rejected": 0, "rx_arm_max_us": 480,
+  "last_rejection": "C3 H0: CRC error", "saves": 3 }
 ```
+
+`last_rejection` (only after a rejected write): cylinder, side and why.
+`rx_arm_max_us`: longest time from the end of a write until the receiver
+was ready again (debug; HD writes follow each other about 2 ms apart).
 
 | `state`     | Meaning                                                                    |
 | ----------- | -------------------------------------------------------------------------- |
