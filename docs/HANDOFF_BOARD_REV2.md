@@ -138,11 +138,16 @@ Test results (2026-11-29, Falcon, RadioFloppy as internal drive A:):
 
 Still to do on v1.2:
 
-- **Measure "computer off" again** (`drive.input_levels`). The STEP+WGATE
-  rule above was measured with these lines floating. With 1k to +5 V it
-  may no longer see them low, so the rule may have to change. Also check
-  the current into a switched-off computer: RadioFloppy has its own
-  supply, so up to about 5 mA per pull-up goes into unpowered chips.
+- **"Computer off" measured on v1.2 (2026-12-07, Falcon):** with the
+  Falcon off all inputs read low despite the 1k pull-ups, `armed: false`:
+  the STEP+WGATE rule still works, no change needed. A line (J1 pin 20)
+  sits at 90 mV: the switched-off Falcon pulls it almost to ground, not
+  through a diode to its 5 V (no back-powering). Current: about 4.9 mA
+  per pull-up, about 40 mA for the 8 lines while the Falcon is off and
+  RadioFloppy on. Harmless, but continuous. Next revision options:
+  2.2k pull-ups (about 2 mA; check the Falcon still sees the drive, it
+  did not with 10k), or pull-ups switched off by a transistor when the
+  firmware sees "computer off".
 - Check the other machines' levels the same way (STE, Mega, a machine
   without an internal drive).
 - The open setup WiFi (both buttons 10 s) is not tested yet.
